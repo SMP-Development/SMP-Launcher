@@ -1,0 +1,9 @@
+/target/
+/gen/
+__pycache__/
+*.pyc
+*.sqlite3
+*.key
+*.pem
+*.pfx
+.env

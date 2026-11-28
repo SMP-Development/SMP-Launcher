@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1440 420" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#140d3d"/>
+      <stop offset=".55" stop-color="#5a1a6e"/>
+      <stop offset=".85" stop-color="#ff4f8b"/>
+      <stop offset="1" stop-color="#ff9a5a"/>
+    </linearGradient>
+    <linearGradient id="sun" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffe08a"/>
+      <stop offset="1" stop-color="#ff3f8e"/>
+    </linearGradient>
+    <clipPath id="sunclip"><circle cx="720" cy="300" r="170"/></clipPath>
+  </defs>
+  <rect width="1440" height="420" fill="url(#sky)"/>
+  <g clip-path="url(#sunclip)">
+    <rect x="540" y="120" width="360" height="360" fill="url(#sun)"/>
+    <g fill="#2a0f4f">
+      <rect x="540" y="255" width="360" height="5"/>
+      <rect x="540" y="278" width="360" height="7"/>
+      <rect x="540" y="303" width="360" height="10"/>
+      <rect x="540" y="330" width="360" height="13"/>
+    </g>
+  </g>
+  <!-- Силуэт города: собственная иллюстрация -->
+  <g fill="#1a0b38">
+    <rect x="0" y="330" width="1440" height="90"/>
+    <rect x="60" y="250" width="70" height="170"/>
+    <rect x="140" y="210" width="50" height="210"/>
+    <rect x="200" y="270" width="90" height="150"/>
+    <rect x="300" y="180" width="60" height="240"/>
+    <rect x="370" y="240" width="80" height="180"/>
+    <rect x="980" y="230" width="70" height="190"/>
+    <rect x="1060" y="170" width="55" height="250"/>
+    <rect x="1125" y="260" width="95" height="160"/>
+    <rect x="1230" y="205" width="60" height="215"/>
+    <rect x="1300" y="275" width="100" height="145"/>
+  </g>
+  <g fill="#2ef0e1" opacity=".55">
+    <rect x="150" y="225" width="6" height="4"/><rect x="170" y="245" width="6" height="4"/>
+    <rect x="315" y="200" width="6" height="4"/><rect x="335" y="230" width="6" height="4"/>
+    <rect x="1075" y="190" width="6" height="4"/><rect x="1095" y="220" width="6" height="4"/>
+    <rect x="1245" y="225" width="6" height="4"/><rect x="1265" y="260" width="6" height="4"/>
+  </g>
+  <!-- Пальмы -->
+  <g fill="#0d0624">
+    <path d="M520 420 C522 360 530 300 548 250 L556 252 C540 302 534 362 534 420 Z"/>
+    <path d="M552 250 C520 230 488 236 462 258 C494 244 524 246 552 256 Z"/>
+    <path d="M552 250 C540 214 514 196 482 194 C512 206 534 226 548 256 Z"/>
+    <path d="M552 250 C574 216 604 206 636 214 C604 218 578 234 556 258 Z"/>
+    <path d="M552 250 C588 242 618 256 640 282 C612 264 584 258 554 258 Z"/>
+    <path d="M552 250 C556 216 548 188 530 168 C546 194 552 222 550 256 Z"/>
+    <path d="M900 420 C898 370 892 320 876 278 L868 281 C882 322 888 372 888 420 Z"/>
+    <path d="M872 278 C900 258 932 262 956 284 C926 270 898 272 872 284 Z"/>
+    <path d="M872 278 C882 244 906 226 936 224 C908 236 888 256 876 284 Z"/>
+    <path d="M872 278 C852 246 824 236 794 244 C824 248 848 264 868 286 Z"/>
+    <path d="M872 278 C840 272 812 286 792 310 C818 292 844 286 870 286 Z"/>
+  </g>
+  <!-- Неоновая сетка-набережная -->
+  <g stroke="#ff3ea5" stroke-width="2" opacity=".7">
+    <line x1="0" y1="392" x2="1440" y2="392"/>
+    <line x1="0" y1="408" x2="1440" y2="408"/>
+  </g>
+</svg>

@@ -1,0 +1,317 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+//! SMP Launcher: окно браузера серверов. Логику входа, каталога и запуска игры
+//! выполняет служба SMP (см. backend.rs); здесь только окно, избранное и настройки.
+
+mod address;
+mod backend;
+mod store;
+
+use address::endpoint;
+use backend::{Backend, Bridge, Catalog, Hooks};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{mpsc, Arc, Mutex, OnceLock};
+use store::{Favorite, Store};
+use tauri::{AppHandle, Emitter, Manager, State};
+
+const NOTICE: &str = include_str!("../NOTICE-RU.md");
+const TLS_FILES: [&str; 3] = ["ca.pem", "cert.pem", "key.pem"];
+
+/// То, что нужно потокам службы SMP: окно для событий, ожидающие формы входа, сеанс.
+#[derive(Default)]
+struct Shared {
+    app: OnceLock<AppHandle>,
+    prompts: Mutex<HashMap<u64, mpsc::Sender<Option<(String, u8)>>>>,
+    next_prompt: AtomicU64,
+    game: Mutex<Option<String>>,
+}
+
+#[derive(Serialize, Clone)]
+struct Prompt {
+    id: u64,
+    name: String,
+    enroll: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct Exited {
+    code: i64,
+    message: String,
+}
+
+fn log_path() -> PathBuf {
+    data_dir().join("launcher.log")
+}
+
+fn data_dir() -> PathBuf {
+    std::env::var_os("LOCALAPPDATA")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir())
+        .join("SMP")
+}
+
+impl Shared {
+    fn hooks(self: &Arc<Self>) -> Hooks {
+        let (ask, exit) = (self.clone(), self.clone());
+        Hooks {
+            ask: Arc::new(move |name, enroll| {
+                let app = ask.app.get()?;
+                let id = ask.next_prompt.fetch_add(1, Ordering::SeqCst);
+                let (tx, rx) = mpsc::channel();
+                ask.prompts.lock().unwrap().insert(id, tx);
+                if app.emit("credentials", Prompt { id, name: name.to_owned(), enroll }).is_err() {
+                    ask.prompts.lock().unwrap().remove(&id);
+                    return None;
+                }
+                rx.recv().ok().flatten()
+            }),
+            exit: Arc::new(move |code, error| {
+                if exit.game.lock().unwrap().take().is_none() {
+                    return; // служба перезапущена без активного сеанса
+                }
+                let message = match (code, error) {
+                    (_, Some(e)) => e,
+                    (0, None) => "Сеанс завершён.".into(),
+                    (c, None) => format!("Ошибка запуска ({c}). Журнал: {}", log_path().display()),
+                };
+                if let Some(app) = exit.app.get() {
+                    let _ = app.emit("game-exited", Exited { code, message });
+                }
+            }),
+        }
+    }
+}
+
+struct Launcher {
+    store: Mutex<Store>,
+    backend: Arc<Backend>,
+    shared: Arc<Shared>,
+    catalog: Mutex<Option<Catalog>>,
+    demo: bool,
+}
+
+#[derive(Serialize)]
+struct Init {
+    nickname: String,
+    favorites: Vec<Favorite>,
+    demo: bool,
+    version: &'static str,
+}
+
+#[tauri::command]
+fn init(state: State<Launcher>) -> Result<Init, String> {
+    let store = state.store.lock().unwrap();
+    Ok(Init {
+        nickname: store
+            .setting("nickname")
+            .unwrap_or_else(|| std::env::var("SMP_NICKNAME").unwrap_or_default()),
+        favorites: store.favorites()?,
+        demo: state.demo,
+        version: env!("CARGO_PKG_VERSION"),
+    })
+}
+
+#[tauri::command]
+async fn listings(state: State<'_, Launcher>) -> Result<Catalog, String> {
+    let backend = state.backend.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || backend.listings())
+        .await
+        .map_err(|e| e.to_string())?;
+    *state.catalog.lock().unwrap() = result.as_ref().ok().cloned();
+    result
+}
+
+#[tauri::command]
+fn add_favorite(state: State<Launcher>, text: String, name: Option<String>) -> Result<String, String> {
+    let ep = endpoint(&text)?;
+    let name = name.filter(|n| !n.trim().is_empty()).unwrap_or_else(|| ep.address.clone());
+    state.store.lock().unwrap().add_favorite(&ep.address, &name)?;
+    Ok(ep.address)
+}
+
+#[tauri::command]
+fn remove_favorite(state: State<Launcher>, address: String) -> Result<(), String> {
+    state.store.lock().unwrap().remove_favorite(&address)
+}
+
+#[tauri::command]
+fn favorites(state: State<Launcher>) -> Result<Vec<Favorite>, String> {
+    state.store.lock().unwrap().favorites()
+}
+
+#[tauri::command]
+fn save_nickname(state: State<Launcher>, nickname: String) -> Result<(), String> {
+    state.store.lock().unwrap().save("nickname", nickname.trim())
+}
+
+#[tauri::command]
+fn notice() -> &'static str {
+    NOTICE
+}
+
+/// Ответ формы входа. `None` — игрок закрыл форму. Пароль только передаётся дальше.
+#[tauri::command]
+fn answer_credentials(state: State<Launcher>, id: u64, password: Option<String>, gender: u8) -> Result<(), String> {
+    let tx = state.shared.prompts.lock().unwrap().remove(&id).ok_or("Форма входа уже закрыта")?;
+    let _ = tx.send(password.map(|p| (p, gender)));
+    Ok(())
+}
+
+pub fn valid_nickname(nick: &str) -> bool {
+    (3..=24).contains(&nick.chars().count()) && nick.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '_')
+}
+
+fn has_tls(dir: &str) -> bool {
+    TLS_FILES.iter().all(|f| Path::new(dir).join(f).is_file())
+}
+
+/// `Ok(None)` — игрок отменил выбор папки приглашения, ничего не запущено.
+#[tauri::command]
+async fn connect(state: State<'_, Launcher>, address: String, nickname: String) -> Result<Option<String>, String> {
+    let ep = endpoint(&address)?;
+    let nickname = nickname.trim().to_owned();
+    if !valid_nickname(&nickname) {
+        return Err("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.".into());
+    }
+    if state.catalog.lock().unwrap().as_ref().is_none_or(|c| c.banned(&ep.address)) {
+        return Err("Сервер заблокирован или каталог недоступен.".into());
+    }
+    if state.shared.game.lock().unwrap().is_some() {
+        return Err("Игра уже запущена.".into());
+    }
+    let mut credentials = std::env::var("SMP_CREDENTIALS").ok().filter(|c| !c.is_empty());
+    if !ep.ip.is_loopback() && credentials.is_none() {
+        let key = format!("tls/{}", ep.address);
+        let saved = state.store.lock().unwrap().setting(&key).filter(|d| has_tls(d));
+        let dir = match saved {
+            Some(dir) => dir,
+            None => {
+                let picked = tauri::async_runtime::spawn_blocking(|| {
+                    rfd::FileDialog::new()
+                        .set_title("Папка приглашения SMP (ca.pem, cert.pem, key.pem)")
+                        .pick_folder()
+                })
+                .await
+                .map_err(|e| e.to_string())?;
+                let Some(dir) = picked else { return Ok(None) };
+                let dir = dir.to_string_lossy().into_owned();
+                if !has_tls(&dir) {
+                    return Err("В выбранной папке нет ca.pem, cert.pem и key.pem из приглашения SMP.".into());
+                }
+                state.store.lock().unwrap().save(&key, &dir)?;
+                dir
+            }
+        };
+        credentials = Some(dir);
+    }
+    state.store.lock().unwrap().save("nickname", &nickname)?;
+    {
+        let mut game = state.shared.game.lock().unwrap();
+        if game.is_some() {
+            return Err("Игра уже запущена.".into());
+        }
+        *game = Some(ep.address.clone());
+    }
+    let backend = state.backend.clone();
+    let (host, port, nick) = (ep.host.clone(), ep.port, nickname.clone());
+    let launched = tauri::async_runtime::spawn_blocking(move || backend.launch(&host, port, &nick, credentials.as_deref()))
+        .await
+        .map_err(|e| e.to_string())
+        .and_then(|r| r);
+    if let Err(e) = launched {
+        state.shared.game.lock().unwrap().take();
+        return Err(e);
+    }
+    Ok(Some(format!("Подключение к {}…", ep.address)))
+}
+
+struct Options {
+    host: Option<(String, Vec<String>)>,
+    database: Option<PathBuf>,
+}
+
+const USAGE: &str = "smp-launcher [--database ПУТЬ] [--host ПРОГРАММА [АРГУМЕНТЫ…]]
+
+Без --host открывается макет: серверы-образцы, без сети и игры.
+--host запускает службу SMP; всё после него — её команда.";
+
+fn options() -> Result<Options, String> {
+    let mut args = std::env::args().skip(1);
+    let mut opts = Options { host: None, database: None };
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--database" => opts.database = Some(args.next().ok_or(USAGE)?.into()),
+            "--host" => {
+                let program = args.next().ok_or(USAGE)?;
+                opts.host = Some((program, args.collect()));
+                break;
+            }
+            _ => return Err(USAGE.into()),
+        }
+    }
+    Ok(opts)
+}
+
+fn main() {
+    let opts = options().unwrap_or_else(|usage| {
+        rfd::MessageDialog::new().set_title("SMP Launcher").set_description(usage).show();
+        std::process::exit(2)
+    });
+    let shared = Arc::new(Shared::default());
+    let demo = opts.host.is_none();
+    let backend = match opts.host {
+        Some((program, args)) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
+        None => Backend::Demo(shared.hooks()),
+    };
+    // Макет не трогает настоящую базу, если путь не задан явно.
+    let store = match (&opts.database, demo) {
+        (Some(path), _) => Store::open(path),
+        (None, true) => Store::memory(),
+        (None, false) => Store::open(&data_dir().join("launcher.sqlite3")),
+    };
+    let store = store.unwrap_or_else(|e| {
+        rfd::MessageDialog::new().set_title("SMP Launcher").set_description(&e).show();
+        std::process::exit(1)
+    });
+    let launcher = Launcher {
+        store: Mutex::new(store),
+        backend: Arc::new(backend),
+        shared: shared.clone(),
+        catalog: Mutex::new(None),
+        demo,
+    };
+    tauri::Builder::default()
+        .manage(launcher)
+        .setup(move |app| {
+            let _ = shared.app.set(app.handle().clone());
+            if demo {
+                if let Some(w) = app.get_webview_window("main") {
+                    let _ = w.set_title("SMP — макет интерфейса, без подключения");
+                }
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            init, listings, add_favorite, remove_favorite, favorites, save_nickname, notice,
+            answer_credentials, connect
+        ])
+        .run(tauri::generate_context!())
+        .expect("не удалось открыть окно SMP Launcher");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::valid_nickname;
+
+    #[test]
+    fn nicknames() {
+        for ok in ["Тони", "Tony_Vercetti", "Игрок 42", "abc"] {
+            assert!(valid_nickname(ok), "{ok}");
+        }
+        for bad in ["ab", "!", "Тони!", "a\tb", "x".repeat(25).as_str()] {
+            assert!(!valid_nickname(bad), "{bad}");
+        }
+    }
+}

@@ -1,0 +1,392 @@
+// SMP Launcher: окно. Данные и запуск — в Rust (src/main.rs) через invoke.
+"use strict";
+
+const tauri = window.__TAURI__ || browserMock();
+const invoke = tauri.core.invoke;
+const listen = tauri.event.listen;
+const $ = (id) => document.getElementById(id);
+
+const state = {
+  tab: "hosted",
+  catalog: null,
+  favorites: [],
+  selected: { hosted: null, favorites: null },
+  loading: false,
+  playing: false,
+  prompts: [],
+  prompt: null,
+};
+
+// ---------- Данные ----------
+function rows() {
+  const hosted = state.catalog ? state.catalog.hosted : [];
+  if (state.tab === "hosted") return hosted;
+  const names = new Map(hosted.map((r) => [r.address, r.name]));
+  return state.favorites.map((f) => ({ address: f.address, name: names.get(f.address) || f.name }));
+}
+
+function access(address) {
+  if (!state.catalog) return { text: "Нет каталога", cls: "unknown", sign: "NO LIST" };
+  if (state.catalog.bans.includes(address)) return { text: "Бан SMP", cls: "banned", sign: "BANNED" };
+  return { text: "Разрешён", cls: "ok", sign: "OPEN" };
+}
+
+function current() {
+  const address = state.selected[state.tab];
+  return rows().find((r) => r.address === address) || null;
+}
+
+function setStatus(text, error = false) {
+  $("status").textContent = text || "";
+  $("status").classList.toggle("error", !!error);
+}
+
+const message = (e) => (typeof e === "string" ? e : (e && e.message) || "Неизвестная ошибка");
+
+// keepStatus: обновить список, не стирая итог сеанса («Сеанс завершён.»).
+async function refresh(keepStatus = false) {
+  if (state.loading) return;
+  state.loading = true;
+  $("refresh").disabled = true;
+  if (!keepStatus) setStatus("Загрузка каталога…");
+  try {
+    state.catalog = await invoke("listings");
+    if (!keepStatus) setStatus(state.catalog.hosted.length ? "" : "Платных размещений пока нет.");
+  } catch (e) {
+    state.catalog = null;
+    setStatus(message(e), true);
+  }
+  state.loading = false;
+  $("refresh").disabled = false;
+  render();
+}
+
+async function reloadFavorites() {
+  state.favorites = await invoke("favorites");
+}
+
+// ---------- Отрисовка ----------
+function render() {
+  const list = $("servers");
+  const data = rows();
+  if (!data.some((r) => r.address === state.selected[state.tab])) {
+    state.selected[state.tab] = data.length ? data[0].address : null;
+  }
+  list.replaceChildren(
+    ...data.map((r, i) => {
+      const li = document.createElement("li");
+      const a = access(r.address);
+      li.id = "srv-" + i;
+      li.setAttribute("role", "option");
+      li.dataset.address = r.address;
+      li.setAttribute("aria-selected", String(r.address === state.selected[state.tab]));
+      li.setAttribute("aria-label", `${r.name}, ${r.address}, ${a.text}`);
+      for (const [cls, text] of [["name", r.name], ["addr", r.address], ["state " + a.cls, a.text]]) {
+        const span = document.createElement("span");
+        span.className = cls;
+        span.textContent = text;
+        li.append(span);
+      }
+      return li;
+    }),
+  );
+  const active = list.querySelector('[aria-selected="true"]');
+  if (active) {
+    list.setAttribute("aria-activedescendant", active.id);
+    active.scrollIntoView({ block: "nearest" });
+  } else list.removeAttribute("aria-activedescendant");
+
+  const empty = $("empty");
+  empty.hidden = data.length > 0;
+  empty.textContent =
+    state.tab === "favorites"
+      ? "Избранное пусто. Выберите сервер в Hosted и нажмите «В избранное» или добавьте его по IP."
+      : state.catalog
+        ? "Платных размещений пока нет. Сервер можно добавить по IP — он появится в «Избранном»."
+        : state.loading ? "Загрузка каталога…" : "Каталог недоступен. Нажмите «Обновить».";
+
+  for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
+    const on = tab.dataset.tab === state.tab;
+    tab.setAttribute("aria-selected", String(on));
+    tab.tabIndex = on ? 0 : -1;
+  }
+  list.setAttribute("aria-labelledby", "tab-" + state.tab);
+
+  const sel = current();
+  $("favorite").textContent = state.tab === "favorites" ? "Убрать" : "В избранное";
+  $("favorite").disabled = !sel;
+  const sign = $("sel-state");
+  if (sel) {
+    const a = access(sel.address);
+    $("sel-name").textContent = sel.name;
+    $("sel-address").textContent = `${sel.address} · ${a.text}`;
+    sign.textContent = a.sign;
+    sign.className = "vacancy-sign " + (a.cls === "ok" ? "open" : a.cls);
+  } else {
+    $("sel-name").textContent = "Сервер не выбран";
+    $("sel-address").textContent = "Выберите сервер в списке справа.";
+    sign.textContent = "NO SIGNAL";
+    sign.className = "vacancy-sign";
+  }
+  $("connect").disabled = state.playing || !sel;
+  $("connect").textContent = state.playing ? "В игре…" : "Подключиться";
+}
+
+function select(address) {
+  state.selected[state.tab] = address;
+  render();
+}
+
+function switchTab(tab, focus) {
+  state.tab = tab;
+  render();
+  if (focus) document.querySelector(`[data-tab="${tab}"]`).focus();
+}
+
+// ---------- Действия ----------
+async function connect() {
+  if (state.playing) return;
+  const sel = current();
+  if (!sel) return setStatus("Выберите сервер в списке.");
+  try {
+    const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value });
+    if (result === null) return setStatus("");
+    state.playing = true;
+    setStatus(result);
+  } catch (e) {
+    setStatus(message(e), true);
+  }
+  render();
+}
+
+async function toggleFavorite() {
+  const sel = current();
+  if (!sel) return setStatus("Выберите сервер в списке.");
+  try {
+    if (state.tab === "hosted") return await addFavorite(sel.address, sel.name);
+    await invoke("remove_favorite", { address: sel.address });
+    await reloadFavorites();
+    setStatus("Сервер удалён из избранного.");
+  } catch (e) {
+    setStatus(message(e), true);
+  }
+  render();
+}
+
+async function addFavorite(text, name) {
+  const address = await invoke("add_favorite", { text, name });
+  await reloadFavorites();
+  state.selected.favorites = address;
+  switchTab("favorites");
+  setStatus("Сервер сохранён в избранном.");
+}
+
+function move(delta) {
+  const data = rows();
+  if (!data.length) return;
+  let i = data.findIndex((r) => r.address === state.selected[state.tab]);
+  if (delta === "first") i = 0;
+  else if (delta === "last") i = data.length - 1;
+  else i = Math.min(data.length - 1, Math.max(0, i + delta));
+  select(data[i].address);
+}
+
+// ---------- Форма входа ----------
+function nextPrompt() {
+  if (state.prompt || !state.prompts.length) return;
+  const p = (state.prompt = state.prompts.shift());
+  $("login-title").textContent = p.enroll ? "Регистрация" : "Вход";
+  $("login-who").textContent = "Персонаж: " + p.name;
+  $("login-submit").textContent = p.enroll ? "Создать персонажа" : "Войти";
+  $("enroll-fields").hidden = !p.enroll;
+  $("login-form").reset();
+  $("login-error").textContent = "";
+  $("login-dialog").showModal();
+  $("password").focus();
+}
+
+async function answer(password, gender) {
+  const p = state.prompt;
+  state.prompt = null;
+  $("login-form").reset(); // пароль не остаётся в поле
+  if (p) {
+    try {
+      await invoke("answer_credentials", { id: p.id, password, gender });
+    } catch (e) {
+      setStatus(message(e), true);
+    }
+  }
+  nextPrompt();
+}
+
+$("login-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const p = state.prompt;
+  const pw = $("password").value;
+  const gender = Number((document.querySelector("input[name=gender]:checked") || {}).value || 0);
+  if (p.enroll && (pw.length < 8 || pw !== $("confirm").value || !gender)) {
+    $("login-error").textContent = "Выберите пол и дважды введите пароль длиной от 8 символов.";
+    return;
+  }
+  if (!p.enroll && !pw) {
+    $("login-error").textContent = "Введите пароль.";
+    return;
+  }
+  $("login-dialog").close("ok");
+  answer(pw, p.enroll ? gender : 0);
+});
+$("login-dialog").addEventListener("close", () => {
+  if ($("login-dialog").returnValue !== "ok" && state.prompt) answer(null, 0);
+  $("login-dialog").returnValue = "";
+});
+
+// ---------- Диалог «Добавить по IP» ----------
+$("add").addEventListener("click", () => {
+  $("add-form").reset();
+  $("add-error").textContent = "";
+  $("add-dialog").showModal();
+});
+$("add-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    await addFavorite($("add-address").value, null);
+    $("add-dialog").close();
+  } catch (e) {
+    $("add-error").textContent = message(e);
+  }
+});
+
+// «Отмена» — обычная кнопка: Enter в поле отправляет форму, а не отменяет её.
+for (const button of document.querySelectorAll("[data-cancel]")) {
+  button.addEventListener("click", () => button.closest("dialog").close("cancel"));
+}
+
+$("show-notice").addEventListener("click", async () => {
+  $("notice").textContent = await invoke("notice");
+  $("notice-dialog").showModal();
+});
+
+// ---------- Клавиатура и мышь ----------
+const list = $("servers");
+list.addEventListener("click", (e) => {
+  const li = e.target.closest("li");
+  if (li) select(li.dataset.address);
+});
+list.addEventListener("dblclick", (e) => {
+  if (e.target.closest("li")) connect();
+});
+list.addEventListener("keydown", (e) => {
+  const keys = { ArrowDown: 1, ArrowUp: -1, PageDown: 8, PageUp: -8, Home: "first", End: "last" };
+  if (e.key in keys) move(keys[e.key]);
+  else if (e.key === "Enter") connect();
+  else if (e.key === "Delete" && state.tab === "favorites") toggleFavorite();
+  else return;
+  e.preventDefault();
+});
+for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
+  tab.addEventListener("click", () => switchTab(tab.dataset.tab));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      switchTab(state.tab === "hosted" ? "favorites" : "hosted", true);
+      e.preventDefault();
+    }
+  });
+}
+document.addEventListener("keydown", (e) => {
+  if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
+    e.preventDefault(); // вместо перезагрузки страницы — обновить каталог
+    refresh();
+  }
+});
+document.addEventListener("contextmenu", (e) => {
+  if (!e.target.closest("input, .status, .notice")) e.preventDefault();
+});
+$("connect").addEventListener("click", connect);
+$("favorite").addEventListener("click", toggleFavorite);
+$("refresh").addEventListener("click", () => refresh());
+$("nickname").addEventListener("change", () => invoke("save_nickname", { nickname: $("nickname").value }).catch(() => {}));
+$("nickname").addEventListener("keydown", (e) => {
+  if (e.key === "Enter") connect();
+});
+
+// ---------- Старт ----------
+listen("credentials", (e) => {
+  state.prompts.push(e.payload);
+  nextPrompt();
+});
+listen("game-exited", (e) => {
+  state.playing = false;
+  setStatus(e.payload.message, e.payload.code !== 0);
+  render();
+  if (e.payload.code === 0) refresh(true);
+});
+
+(async () => {
+  try {
+    const init = await invoke("init");
+    $("nickname").value = init.nickname;
+    state.favorites = init.favorites;
+    $("demo").hidden = !init.demo;
+    $("version").textContent = "SMP Launcher " + init.version;
+  } catch (e) {
+    setStatus(message(e), true);
+  }
+  render();
+  list.focus();
+  refresh();
+})();
+
+// Для просмотра ui/ в обычном браузере без Tauri: те же команды в памяти.
+function browserMock() {
+  const handlers = {};
+  const emit = (name, payload) => (handlers[name] || []).forEach((h) => h({ payload }));
+  let favorites = [];
+  let prompt = 0;
+  const pending = {};
+  const commands = {
+    init: () => ({ nickname: "", favorites, demo: true, version: "браузер" }),
+    listings: () =>
+      new Promise((ok) =>
+        setTimeout(() => ok({
+          hosted: [
+            { address: "127.0.0.1:7777", name: "Absolute RP · макет" },
+            { address: "127.0.0.1:7778", name: "Тестовый сервер · макет" },
+            { address: "127.0.0.1:7779", name: "Закрытый сервер · макет" },
+          ],
+          bans: ["127.0.0.1:7779"],
+        }), 250)),
+    favorites: () => favorites,
+    add_favorite: ({ text, name }) => {
+      const m = /^\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\s*$/.exec(text);
+      const port = Number(m && (m[2] || 7777));
+      if (!m || m[1].split(".").some((o) => Number(o) > 255) || port < 1 || port > 65535) {
+        throw "Введите IP и порт от 1 до 65535, например 127.0.0.1:7777";
+      }
+      const address = `${m[1]}:${port}`;
+      if (!favorites.some((f) => f.address === address)) favorites = [...favorites, { address, name: name || address }];
+      return address;
+    },
+    remove_favorite: ({ address }) => { favorites = favorites.filter((f) => f.address !== address); },
+    save_nickname: () => null,
+    notice: () => "Текст NOTICE-RU.md показывается в приложении.",
+    answer_credentials: ({ id, password }) => {
+      pending[id](password);
+      delete pending[id];
+    },
+    connect: ({ address, nickname }) => {
+      if (!/^[\p{L}\p{N} _]{3,24}$/u.test(nickname.trim())) throw "Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.";
+      if (address === "127.0.0.1:7779") throw "Сервер заблокирован или каталог недоступен.";
+      const id = ++prompt;
+      pending[id] = (password) =>
+        setTimeout(() => emit("game-exited", password === null
+          ? { code: 1, message: "Вход отменён" }
+          : { code: 0, message: "Сеанс завершён." }), password === null ? 0 : 1500);
+      setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), 100);
+      return `Подключение к ${address}…`;
+    },
+  };
+  return {
+    core: { invoke: async (cmd, args) => commands[cmd](args || {}) },
+    event: { listen: async (name, h) => { (handlers[name] ||= []).push(h); } },
+  };
+}

@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SMP — серверы</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="bar">
+    <div class="brand">
+      <img src="logo.svg" alt="" width="34" height="34">
+      <span class="brand-name">SMP <b>Launcher</b></span>
+      <span class="draft" id="demo" hidden title="Без --host: серверы-образцы, без сети и игры">Макет</span>
+    </div>
+    <nav class="tabs" role="tablist" aria-label="Списки серверов">
+      <button role="tab" id="tab-hosted" aria-controls="servers" aria-selected="true" data-tab="hosted">Hosted</button>
+      <button role="tab" id="tab-favorites" aria-controls="servers" aria-selected="false" tabindex="-1" data-tab="favorites">Избранное</button>
+    </nav>
+    <label class="nick">
+      <span>Ник</span>
+      <input id="nickname" autocomplete="off" spellcheck="false" maxlength="24" placeholder="Tommy_Vercetti">
+    </label>
+  </header>
+
+  <main class="layout">
+    <aside class="sign-panel" aria-labelledby="sel-name">
+      <p class="sign" aria-hidden="true">
+        <span class="sign-script">Vice City</span>
+        <span class="sign-block">SMP</span>
+      </p>
+      <div class="selected">
+        <div class="vacancy-sign" id="sel-state" aria-hidden="true">NO SIGNAL</div>
+        <h1 id="sel-name">Сервер не выбран</h1>
+        <p class="sel-address" id="sel-address">Выберите сервер в списке справа.</p>
+        <button class="btn" id="connect" type="button">Подключиться</button>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+    </aside>
+
+    <section class="list-panel" aria-label="Серверы">
+      <div class="toolbar">
+        <button class="ghost" id="add" type="button">Добавить по IP…</button>
+        <button class="ghost" id="favorite" type="button">В избранное</button>
+        <button class="ghost" id="refresh" type="button" title="F5">Обновить</button>
+      </div>
+      <div class="head" aria-hidden="true"><span>Сервер</span><span>IP и порт</span><span>Доступ</span></div>
+      <ul class="servers" id="servers" role="listbox" tabindex="0" aria-labelledby="tab-hosted"></ul>
+      <p class="empty" id="empty" hidden></p>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <span id="version"></span>
+    <span class="keys">↑↓ — выбор · Enter — подключиться · Del — убрать из избранного · Ctrl ± — масштаб</span>
+    <button class="linklike" id="show-notice" type="button">Права на программный код</button>
+  </footer>
+
+  <dialog id="add-dialog" aria-labelledby="add-title">
+    <form method="dialog" id="add-form">
+      <h2 id="add-title">Добавить в избранное</h2>
+      <label for="add-address">IP сервера или IP:порт</label>
+      <input id="add-address" autocomplete="off" spellcheck="false" placeholder="127.0.0.1:7777" required>
+      <p class="error" id="add-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="ghost" type="button" data-cancel>Отмена</button>
+        <button class="btn" value="ok">Сохранить</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form method="dialog" id="login-form">
+      <h2 id="login-title">Вход</h2>
+      <p class="lede" id="login-who"></p>
+      <label for="password">Пароль</label>
+      <input id="password" type="password" autocomplete="off">
+      <div id="enroll-fields">
+        <label for="confirm">Повторите пароль</label>
+        <input id="confirm" type="password" autocomplete="off">
+        <fieldset>
+          <legend>Пол персонажа</legend>
+          <label class="radio"><input type="radio" name="gender" value="1"> Мужской</label>
+          <label class="radio"><input type="radio" name="gender" value="2"> Женский</label>
+        </fieldset>
+      </div>
+      <p class="error" id="login-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="ghost" type="button" data-cancel>Отмена</button>
+        <button class="btn" value="ok" id="login-submit">Войти</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="notice-dialog" aria-labelledby="notice-title">
+    <form method="dialog">
+      <h2 id="notice-title">Права на код</h2>
+      <div class="notice" id="notice"></div>
+      <div class="dialog-actions"><button class="btn" value="ok">Закрыть</button></div>
+    </form>
+  </dialog>
+
+  <script src="app.js"></script>
+</body>
+</html>
