@@ -148,12 +148,16 @@ async function connect() {
   if (state.playing) return;
   const sel = current();
   if (!sel) return setStatus("Выберите сервер в списке.");
+  state.playing = true;
+  render();
   try {
     const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value });
-    if (result === null) return setStatus("");
-    state.playing = true;
-    setStatus(result);
+    if (result === null) {
+      state.playing = false;
+      setStatus("");
+    } else if (state.playing) setStatus(result);
   } catch (e) {
+    state.playing = false;
     setStatus(message(e), true);
   }
   render();

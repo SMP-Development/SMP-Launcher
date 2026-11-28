@@ -181,8 +181,9 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String) 
     if state.shared.game.lock().unwrap().is_some() {
         return Err("Игра уже запущена.".into());
     }
-    let mut credentials = std::env::var("SMP_CREDENTIALS").ok().filter(|c| !c.is_empty());
-    if !ep.ip.is_loopback() && credentials.is_none() {
+    let public = std::env::var("SMP_PUBLIC_ENDPOINT").as_deref() == Ok(ep.address.as_str());
+    let mut credentials = if public { None } else { std::env::var("SMP_CREDENTIALS").ok().filter(|c| !c.is_empty()) };
+    if !public && !ep.ip.is_loopback() && credentials.is_none() {
         let key = format!("tls/{}", ep.address);
         let saved = state.store.lock().unwrap().setting(&key).filter(|d| has_tls(d));
         let dir = match saved {

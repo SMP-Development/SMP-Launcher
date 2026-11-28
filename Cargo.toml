@@ -6,6 +6,10 @@ rust-version = "1.92"
 description = "SMP Launcher: браузер серверов SMP в стиле Vice City"
 publish = false
 
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
 [build-dependencies]
 tauri-build = { version = "2.8", features = [] }
 
