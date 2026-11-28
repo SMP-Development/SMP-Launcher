@@ -182,31 +182,13 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String) 
         return Err("Игра уже запущена.".into());
     }
     let public = std::env::var("SMP_PUBLIC_ENDPOINT").as_deref() == Ok(ep.address.as_str());
-    let mut credentials = if public { None } else { std::env::var("SMP_CREDENTIALS").ok().filter(|c| !c.is_empty()) };
-    if !public && !ep.ip.is_loopback() && credentials.is_none() {
-        let key = format!("tls/{}", ep.address);
-        let saved = state.store.lock().unwrap().setting(&key).filter(|d| has_tls(d));
-        let dir = match saved {
-            Some(dir) => dir,
-            None => {
-                let picked = tauri::async_runtime::spawn_blocking(|| {
-                    rfd::FileDialog::new()
-                        .set_title("Папка приглашения SMP (ca.pem, cert.pem, key.pem)")
-                        .pick_folder()
-                })
-                .await
-                .map_err(|e| e.to_string())?;
-                let Some(dir) = picked else { return Ok(None) };
-                let dir = dir.to_string_lossy().into_owned();
-                if !has_tls(&dir) {
-                    return Err("В выбранной папке нет ca.pem, cert.pem и key.pem из приглашения SMP.".into());
-                }
-                state.store.lock().unwrap().save(&key, &dir)?;
-                dir
-            }
-        };
-        credentials = Some(dir);
-    }
+    let credentials = if public || ep.ip.is_loopback() {
+        None
+    } else {
+        std::env::var("SMP_CREDENTIALS").ok().filter(|dir| has_tls(dir)).or_else(|| {
+            state.store.lock().unwrap().setting(&format!("tls/{}", ep.address)).filter(|dir| has_tls(dir))
+        })
+    };
     state.store.lock().unwrap().save("nickname", &nickname)?;
     {
         let mut game = state.shared.game.lock().unwrap();
