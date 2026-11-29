@@ -104,7 +104,7 @@ impl Backend {
     }
 
     /// Начать сеанс. Конец сеанса придёт через `Hooks::exit`.
-    pub fn launch(&self, host: &str, port: u16, nickname: &str, credentials: Option<&str>) -> Result<(), String> {
+    pub fn launch(&self, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str) -> Result<(), String> {
         match self {
             Backend::Demo(hooks) => {
                 // The mock asks for a password like the real SMP and immediately "ends" the session.
@@ -120,12 +120,13 @@ impl Backend {
                 });
                 Ok(())
             }
-            Backend::Bridge(b) => b
-                .request(
-                    json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials}),
-                    None, // launch may wait while the player enters a password
-                )
-                .map(drop),
+            Backend::Bridge(b) => {
+                let mut request = json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials});
+                if resolution != "profile" {
+                    request["resolution"] = json!(resolution);
+                }
+                b.request(request, None).map(drop)
+            }
         }
     }
 }
@@ -310,7 +311,7 @@ mod tests {
         let b = Backend::Bridge(Bridge::new(python, vec!["-I".into(), script.into()], hooks));
         let catalog = b.listings().unwrap();
         assert_eq!(catalog.hosted[0].address, "127.0.0.1:7777");
-        b.launch("127.0.0.1", 7777, "Тони", None).unwrap();
+        b.launch("127.0.0.1", 7777, "Тони", None, "640x360").unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), (0, None));
         let Backend::Bridge(bridge) = &b else { unreachable!() };
         let err = bridge.request(json!({"op": "launch", "host": "127.0.0.1", "port": 7777, "nickname": "бан"}), None);

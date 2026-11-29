@@ -100,6 +100,18 @@ class BridgeTests(unittest.TestCase):
         self.inp.put({"id": 3, "op": "format_disk"})
         self.assertEqual(self.out.take()["error"], "Unknown operation 'format_disk'")
 
+    def test_resolution_reaches_the_local_launch(self):
+        calls = []
+        self.backend.launch = lambda *args, resolution: calls.append((args, resolution)) or Process(0)
+        self.inp.put({"id": 25, "op": "launch", "host": "h", "port": 1, "nickname": "n", "resolution": "640x360"})
+        self.assertEqual(self.out.take()["ok"]["session"], 1)
+        self.assertEqual(calls, [(("h", 1, "n", None), "640x360")])
+
+    def test_unknown_resolution_cannot_launch(self):
+        self.inp.put({"id": 26, "op": "launch", "host": "h", "port": 1, "nickname": "n", "resolution": "41x1"})
+        self.assertIn("разрешение", self.out.take()["error"])
+        self.assertFalse(self.backend.calls)
+
     def test_wrong_gender_rejected(self):
         self.inp.put({"id": 1, "op": "launch", "host": "h", "port": 1, "nickname": "n"})
         req = self.out.take()["req"]

@@ -28,7 +28,7 @@ class DemoBackend:
             {"address": "127.0.0.1:7778", "name": "Test server · demo service"},
         ], "bans": []}
 
-    def launch(self, host, port, nickname, credentials_path):
+    def launch(self, host, port, nickname, credentials_path, resolution=None):
         import smp_account_ui
         if nickname == "бан":
             raise ValueError("Сервер заблокирован")

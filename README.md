@@ -29,6 +29,10 @@ IP/port (IPv4 and IPv6), "SMP ban" status, support for previously configured clo
 servers, login and registration form, error log, keyboard support, and scaling.
 The favorites database uses the same SQLite schema, so the old database opens as is.
 
+## Game resolution
+
+Use the game resolution selector above Connect. The launcher saves the selection on this PC. The profile option keeps the existing VIctory settings. The bundled CoolFox runtime supports 1280×720, 1664×936, 1920×1080, 2560×1440 and 3840×2160 output. The two lower presets render the scene at 640×360 or 960×540 and upscale to 1280×720 for display. Explicit native presets use full render scale. A change takes effect on the next game launch.
+
 ## Build and Run
 
 Rust 1.92+ (MSVC) and WebView2 (included in Windows 10/11) are required.
@@ -100,6 +104,8 @@ smp_bridge.run(lambda: ProductionBackend())   # backend.listings(), backend.laun
 in the launcher window. Game shortcut: `smp-launcher.exe --host python -I smp_host.py`.
 
 ### Service Protocol, Version 1
+
+The local launch request accepts an optional `resolution` field with the selected render size in ASCII, for example `640x360`. It is omitted in profile mode. The bundled service applies this setting only to the new game process. The game server receives no display preferences.
 
 One line is one JSON object in UTF-8. The password goes only through the service stdin.
 

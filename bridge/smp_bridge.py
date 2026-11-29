@@ -103,8 +103,15 @@ class Bridge:
                 port = message["port"]
                 if not isinstance(port, int) or isinstance(port, bool):
                     raise ValueError("Invalid port")
-                process = self.backend.launch(str(message["host"]), port, str(message["nickname"]),
-                                              message.get("credentials"))
+                args = (str(message["host"]), port, str(message["nickname"]), message.get("credentials"))
+                resolution = message.get("resolution")
+                if resolution is None:
+                    process = self.backend.launch(*args)
+                elif not isinstance(resolution, str) or resolution not in (
+                        "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"):
+                    raise ValueError("Недопустимое разрешение игры.")
+                else:
+                    process = self.backend.launch(*args, resolution=resolution)
                 session = next(self._sessions)
                 watch = (process, session)
                 result = {"session": session}

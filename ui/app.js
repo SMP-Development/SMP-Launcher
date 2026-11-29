@@ -129,6 +129,7 @@ function render() {
     sign.className = "vacancy-sign";
   }
   $("connect").disabled = state.playing || !sel;
+  $("resolution").disabled = state.playing;
   $("connect").textContent = state.playing ? "В игре…" : "Подключиться";
 }
 
@@ -151,7 +152,7 @@ async function connect() {
   state.playing = true;
   render();
   try {
-    const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value });
+    const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value, resolution: $("resolution").value });
     if (result === null) {
       state.playing = false;
       setStatus("");
@@ -308,6 +309,9 @@ document.addEventListener("contextmenu", (e) => {
 $("connect").addEventListener("click", connect);
 $("favorite").addEventListener("click", toggleFavorite);
 $("refresh").addEventListener("click", () => refresh());
+$("resolution").addEventListener("change", () => {
+  invoke("save_resolution", { resolution: $("resolution").value }).catch(e => setStatus(message(e), true));
+});
 $("nickname").addEventListener("change", () => invoke("save_nickname", { nickname: $("nickname").value }).catch(() => {}));
 $("nickname").addEventListener("keydown", (e) => {
   if (e.key === "Enter") connect();
@@ -329,6 +333,13 @@ listen("game-exited", (e) => {
   try {
     const init = await invoke("init");
     $("nickname").value = init.nickname;
+    for (const mode of init.resolutions) {
+      const size = mode.replace("x", " × ");
+      const label = mode === "profile" ? "Из профиля игры" :
+        ["640x360", "960x540"].includes(mode) ? size + " · вывод 720p" : size;
+      $("resolution").add(new Option(label, mode));
+    }
+    $("resolution").value = init.resolution;
     state.favorites = init.favorites;
     $("demo").hidden = !init.demo;
     $("version").textContent = "SMP Launcher " + init.version;
@@ -348,7 +359,10 @@ function browserMock() {
   let prompt = 0;
   const pending = {};
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, version: "браузер" }),
+    init: () => ({ nickname: "", favorites, demo: true, version: "браузер",
+      resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
+      resolution: localStorage.getItem("smp-resolution") || "profile" }),
+    save_resolution: ({ resolution }) => localStorage.setItem("smp-resolution", resolution),
     listings: () =>
       new Promise((ok) =>
         setTimeout(() => ok({
