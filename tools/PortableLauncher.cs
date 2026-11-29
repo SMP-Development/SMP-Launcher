@@ -57,13 +57,16 @@ internal static class PortableLauncher
             string dir = InstallPayload(data);
             if (args.Length == 1 && args[0] == "--extract-only") return 0;
             if (!HasWebView()) {
-                using (Process install = Process.Start(Path.Combine(dir, "WebView2-x64.exe"), "/silent /install")) {
+                if (MessageBox.Show("Для интерфейса SMP нужен Microsoft Edge WebView2. Установить его с серверов Microsoft?",
+                                    "SMP Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
+                        != DialogResult.Yes) return 0;
+                using (Process install = Process.Start(Path.Combine(dir, "MicrosoftEdgeWebview2Setup.exe"), "/install")) {
                     install.WaitForExit();
                     if (!HasWebView()) throw new IOException("Не удалось установить WebView2. Код " + install.ExitCode);
                 }
             }
             string command = "--database \"" + Path.Combine(data, "servers.sqlite3") + "\" --host \""
-                + Path.Combine(dir, @"python\python.exe") + "\" -I -B -X utf8 \"" + Path.Combine(dir, @"app\entry.py") + "\"";
+                + Path.Combine(dir, @"python\SMP-Host.exe") + "\" catalog";
             var start = new ProcessStartInfo(Path.Combine(dir, "smp-launcher.exe"), command);
             start.UseShellExecute = false;
             start.WorkingDirectory = dir;

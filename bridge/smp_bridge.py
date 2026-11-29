@@ -58,7 +58,7 @@ class Bridge:
         if not reply or reply.get("cancel"):
             raise ValueError("Login canceled")
         password, gender = reply.get("password"), reply.get("gender", 0)
-        if not isinstance(password, str) or gender not in ((1, 2) if enroll else (0,)):
+        if not isinstance(password, str) or (gender not in (1, 2) if enroll else gender != 0):
             raise ValueError("Launcher sent an invalid login form")
         return password, gender
 

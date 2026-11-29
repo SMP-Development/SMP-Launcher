@@ -31,7 +31,7 @@ class DemoBackend:
     def launch(self, host, port, nickname, credentials_path):
         import smp_account_ui
         if nickname == "бан":
-            raise ValueError("Server is blocked")
+            raise ValueError("Сервер заблокирован")
         smp_account_ui.credentials(nickname, False)
         return DemoProcess()
 
