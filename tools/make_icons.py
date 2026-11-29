@@ -1,5 +1,5 @@
-"""Рисует icons/icon.png и icons/icon.ico: закатное солнце с полосами горизонта
-в бирюзовом кольце, как ui/logo.svg. Нужен Pillow; запускать из корня репозитория:
+"""Draws icons/icon.png and icons/icon.ico: a sunset sun with horizon stripes
+in a turquoise ring, like ui/logo.svg. Pillow is required; run from the repository root:
 
     python tools/make_icons.py
 """
@@ -7,7 +7,7 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
-SIZE = 1024  # рисуем крупно и уменьшаем: края получаются сглаженными
+SIZE = 1024  # draw large and downscale: the edges become smoother
 OUT = Path(__file__).resolve().parent.parent / "icons"
 
 
@@ -21,7 +21,7 @@ def sun_color(t):
 
 
 def draw():
-    s = SIZE / 120  # координаты как в viewBox 0 0 120 120 логотипа
+    s = SIZE / 120  # coordinates match the logo's viewBox 0 0 120 120
     img = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
     d = ImageDraw.Draw(img)
     d.ellipse([2 * s, 2 * s, 118 * s, 118 * s], fill=(14, 11, 43, 255))

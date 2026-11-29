@@ -1,6 +1,7 @@
-//! Связь с SMP. Лаунчер сам не авторизует игрока, не ходит в сеть и не запускает
-//! игру: это делает служба SMP (`--host`), с которой он говорит строками JSON
-//! через stdin/stdout (протокол описан в README). Без `--host` работает макет.
+//! Connection to SMP. The launcher does not authorize the player, go to the network,
+//! or start the game by itself: the SMP service does that (`--host`), and the launcher
+//! talks to it with JSON lines over stdin/stdout (the protocol is described in README).
+//! Without `--host`, a mock is used.
 
 use crate::address::endpoint;
 use serde::Serialize;
@@ -33,13 +34,13 @@ impl Catalog {
         self.bans.iter().any(|b| b == address)
     }
 
-    /// `{"hosted": [{"address", "name"}], "bans": [{"address"}]}` из контракта версии 1.
-    /// Неверные записи пропускаются, адреса приводятся к канонической форме.
+    /// `{"hosted": [{"address", "name"}], "bans": [{"address"}]}` from protocol version 1.
+    /// Invalid entries are skipped; addresses are normalized to canonical form.
     pub fn from_value(v: &Value) -> Result<Self, String> {
         let list = |key: &str| {
             v.get(key)
                 .and_then(Value::as_array)
-                .ok_or_else(|| format!("Служба SMP вернула каталог без поля {key}"))
+                .ok_or_else(|| format!("SMP service returned a catalog without the {key} field"))
         };
         let mut seen = HashSet::new();
         let mut hosted = Vec::new();
@@ -49,7 +50,7 @@ impl Catalog {
             let name = entry
                 .get("name")
                 .and_then(Value::as_str)
-                // Управляющие символы проверяются до схлопывания пробелов, иначе \n стал бы пробелом.
+                // Control characters are checked before whitespace collapsing; otherwise \n would become a space.
                 .filter(|n| !n.chars().any(char::is_control))
                 .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
                 .filter(|n| !n.is_empty() && n.chars().count() <= MAX_NAME)
@@ -68,9 +69,9 @@ impl Catalog {
     }
 }
 
-/// Запрос пароля у игрока: имя персонажа, регистрация ли. `None` — отмена.
+/// Password request to the player: character name, and whether this is registration. `None` means cancel.
 pub type AskFn = dyn Fn(&str, bool) -> Option<(String, u8)> + Send + Sync;
-/// Игра завершилась: код и, если есть, текст ошибки.
+/// Game ended: exit code and, if present, error text.
 pub type ExitFn = dyn Fn(i64, Option<String>) + Send + Sync;
 
 #[derive(Clone)]
@@ -106,8 +107,8 @@ impl Backend {
     pub fn launch(&self, host: &str, port: u16, nickname: &str, credentials: Option<&str>) -> Result<(), String> {
         match self {
             Backend::Demo(hooks) => {
-                // Макет спрашивает пароль, как настоящий SMP, и сразу «завершает» сеанс.
-                // Введённые значения никуда не сохраняются и не выводятся.
+                // The mock asks for a password like the real SMP and immediately "ends" the session.
+                // Entered values are not saved or printed anywhere.
                 let hooks = hooks.clone();
                 let name = nickname.to_owned();
                 thread::spawn(move || match (hooks.ask)(&name, false) {
@@ -115,14 +116,14 @@ impl Backend {
                         thread::sleep(Duration::from_millis(1500));
                         (hooks.exit)(0, None)
                     }
-                    None => (hooks.exit)(1, Some("Вход отменён".into())),
+                        None => (hooks.exit)(1, Some("Login canceled".into())),
                 });
                 Ok(())
             }
             Backend::Bridge(b) => b
                 .request(
                     json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials}),
-                    None, // запуск может ждать, пока игрок вводит пароль
+                    None, // launch may wait while the player enters a password
                 )
                 .map(drop),
         }
@@ -164,7 +165,7 @@ impl Bridge {
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
-            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: без чёрного окна консоли
+            cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no black console window
         }
         let mut child = cmd.spawn().map_err(|e| format!("Не удалось запустить службу SMP ({}): {e}", self.program))?;
         let stdin = Arc::new(Mutex::new(child.stdin.take().unwrap()));
@@ -241,7 +242,7 @@ fn dispatch(msg: Value, pending: &Pending, hooks: &Hooks, writer: &Arc<Mutex<Chi
             let name = msg.get("name").and_then(Value::as_str).unwrap_or("").to_owned();
             let enroll = msg.get("enroll").and_then(Value::as_bool).unwrap_or(false);
             let (hooks, writer) = (hooks.clone(), writer.clone());
-            // Ответ ждёт игрока, поэтому в отдельном потоке: чтение ответов службы не встаёт.
+            // The response waits on the player, so it runs in a separate thread: service response reading does not block.
             thread::spawn(move || {
                 let reply = match (hooks.ask)(&name, enroll) {
                     Some((password, gender)) => json!({"reply": req, "password": password, "gender": gender}),

@@ -1,135 +1,133 @@
 # SMP Launcher
 
-Игроку Windows x64 достаточно передать [SMP.exe](dist/SMP.exe). Выберите ник, сервер и нажмите «Подключиться». При первом подключении укажите `game_scarlett_master.exe` из своей GTA VI для Xbox версии 1.0.2.1. Лаунчер запомнит папку игры. В комплект уже входят проверенная для SMP сборка VIctory (CoolFox), игровой адаптер и автономный установщик WebView2. При обновлении лаунчер сохраняет ранее выбранную папку игры и автоматически переключается на комплектный VIctory.
+For a Windows x64 player, just hand over [SMP.exe](dist/SMP.exe). Choose a nickname, a server, and click "Connect." On the first connection, point it to `game_scarlett_master.exe` from your GTA VI for Xbox version 1.0.2.1. The launcher remembers the game folder. The package already includes the VIctory build verified for SMP (CoolFox), the game adapter, and an offline WebView2 installer. When updated, the launcher keeps the previously selected game folder and automatically switches to the bundled VIctory.
 
-Для Absolute RP приглашение не требуется. После запуска игры сервер показывает Web-форму регистрации или входа для выбранного ника. Пароль требуется при каждом входе. Учётную запись, создание персонажа и политику доступа определяет гейммод. Проверка аккаунта проходит по TLS. Каталог Hosted и выбранный игровой сервер — сетевые адресаты лаунчера.
+For Absolute RP, no invitation is required. After the game starts, the server shows a web registration or login form for the chosen nickname. A password is required on every login. The gamemode determines the account, character creation, and access policy. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
 
-В следующей сборке лаунчера для входа подойдёт пустой профиль GTA. SMP подготовит отдельный слот свободного мира и разместит персонажа в точке сервера. Личные сюжетные сохранения останутся в профиле игрока. На первом запуске игра может показать условия Rockstar.
+In the next launcher build, a blank GTA profile will be sufficient for login. SMP will prepare a separate free-world slot and place the character at the server point. Personal story saves will remain in the player's profile. On the first launch, the game may show the Rockstar terms.
 
-Файл в `dist` хранится через Git LFS. В интерфейсе GitHub используйте кнопку скачивания файла. При сборке из исходников приведённые ниже команды запускают интерфейс для разработки.
+The file in `dist` is stored via Git LFS. In the GitHub interface, use the file download button. When building from source, the commands below launch the development UI.
 
-Браузер серверов SMP на Rust ([Tauri 2](https://tauri.app)) в стиле сайта
-Absolute RP: ночь на Ocean Drive, розовый неон, бирюза, закат над Vice City.
-Окно — HTML/CSS/JS из `ui/` без CDN и npm, всё остальное — один `.exe`.
+SMP server browser in Rust ([Tauri 2](https://tauri.app)) styled after the site
+Absolute RP: night on Ocean Drive, pink neon, turquoise, sunset over Vice City.
+The window is HTML/CSS/JS from `ui/` without CDN or npm; everything else is a single `.exe`.
 
-![SMP Launcher со службой-макетом](docs/screenshot.png)
+![SMP Launcher with the mock service](docs/screenshot.png)
 
-Основа — прежний лаунчер на Python/Tk из
+The base is the previous Python/Tk launcher from
 [SMP-Hosted](https://github.com/SMP-Development/SMP-Hosted) (`main`, 3cdabfb).
-Сохранено всё, что он умел: ник, вкладки Hosted и «Избранное», добавление по
-IP/порту (IPv4 и IPv6), статус «Бан SMP», поддержка ранее настроенных закрытых
-серверов, форма входа и регистрации, журнал ошибок, клавиатура и масштаб.
-База избранного — та же SQLite-схема, поэтому старая база открывается как есть.
+Everything it could do has been preserved: nickname, Hosted and Favorites tabs, add by
+IP/port (IPv4 and IPv6), "SMP ban" status, support for previously configured closed
+servers, login and registration form, error log, keyboard support, and scaling.
+The favorites database uses the same SQLite schema, so the old database opens as is.
 
-## Сборка и запуск
+## Build and Run
 
-Нужны Rust 1.92+ (MSVC) и WebView2 (есть в Windows 10/11).
+Rust 1.92+ (MSVC) and WebView2 (included in Windows 10/11) are required.
 
 ```powershell
 cargo build --release
 .\target\release\smp-launcher.exe
 ```
 
-Без аргументов открывается **макет**: серверы-образцы, база в памяти, без сети
-и без игры. Кнопка «Подключиться» показывает форму входа и сразу «завершает»
-сеанс. Пароль никуда не уходит.
+Without arguments the launcher opens the **mock mode**: sample servers, an in-memory database, no network, and no game. The "Connect" button shows the login form and immediately ends the session. The password never leaves the machine.
 
 ```text
-smp-launcher [--database ПУТЬ] [--host ПРОГРАММА [АРГУМЕНТЫ…]]
+smp-launcher [--database PATH] [--host PROGRAM [ARGUMENTS…]]
 ```
 
-- `--host` — запустить службу SMP (см. ниже); всё после него — её команда.
-- `--database` — путь к базе избранного. По умолчанию с `--host` —
+- `--host` — start the SMP service (see below); everything after it is its command.
+- `--database` — path to the favorites database. By default with `--host` —
   `%LOCALAPPDATA%\SMP\launcher.sqlite3`.
-- `SMP_NICKNAME` — ник по умолчанию, `SMP_CREDENTIALS` — папка приглашения TLS
-  для всех серверов (как раньше).
+- `SMP_NICKNAME` — default nickname, `SMP_CREDENTIALS` — TLS invitation folder
+  for all servers (as before).
 
-Проверка всей цепочки со службой-макетом на Python:
+Full chain check with the Python mock service:
 
 ```powershell
 .\target\release\smp-launcher.exe --host python -I bridge\demo_host.py
 ```
 
-Окно без сборки (для правки вёрстки) — откройте `ui/` любым статическим
-сервером: без Tauri `app.js` подставляет те же команды в памяти.
+Window without a build (for layout tweaks): open `ui/` with any static
+server; without Tauri, `app.js` injects the same commands in memory.
 
 ```powershell
 python -m http.server 8003 --bind 127.0.0.1 --directory ui
 ```
 
-Тесты:
+Tests:
 
 ```powershell
 cargo test
 python -I bridge\test_smp_bridge.py
 ```
 
-`cargo test` также гоняет весь протокол через настоящий процесс
-`bridge/demo_host.py`; без Python этот тест пропускается.
+`cargo test` also runs the full protocol through the real `bridge/demo_host.py`
+process; without Python, this test is skipped.
 
-## Что делает лаунчер, а что — SMP
+## What the Launcher Does and What SMP Does
 
-Как и прежде, лаунчер — только окно. Каталог Hosted и баны, авторизация,
-хеширование пароля, TLS, запуск игры и данные аккаунтов остаются в закрытом
-SMP. Лаунчер не ходит в сеть, не хранит пароль, не пишет телеметрию и не
-обновляется сам.
+As before, the launcher is only the window. The Hosted catalog and bans, authentication,
+password hashing, TLS, game launch, and account data remain in the closed
+SMP. The launcher does not go online, does not store passwords, does not write telemetry, and does not
+update itself.
 
-Раньше SMP импортировал Python-модуль `smp_launcher_ui` (контракт версии 1).
-Теперь окно — отдельная программа, поэтому SMP запускается как **служба**
-(`--host`), а лаунчер говорит с ней строками JSON через stdin/stdout.
+Previously SMP imported the Python module `smp_launcher_ui` (version 1 contract).
+Now the window is a separate program, so SMP runs as a **service**
+(`--host`), and the launcher talks to it using JSON lines over stdin/stdout.
 
-### Для владельца SMP: подключение за 3 строки
+### For the SMP owner: connect in 3 lines
 
-`bridge/smp_bridge.py` превращает существующий backend контракта версии 1 в
-такую службу без изменений в нём:
+`bridge/smp_bridge.py` turns the existing version 1 backend into
+such a service without changing it:
 
 ```python
-# smp_host.py рядом с backend SMP
+# smp_host.py next to the SMP backend
 import smp_bridge
 smp_bridge.run(lambda: ProductionBackend())   # backend.listings(), backend.launch(...)
 ```
 
-`run()` подменяет модуль `smp_account_ui`, поэтому вызов
-`smp_account_ui.credentials(name, enroll)` внутри backend открывает форму входа
-в окне лаунчера. Ярлык игры: `smp-launcher.exe --host python -I smp_host.py`.
+`run()` replaces the `smp_account_ui` module, so calling
+`smp_account_ui.credentials(name, enroll)` inside the backend opens the login form
+in the launcher window. Game shortcut: `smp-launcher.exe --host python -I smp_host.py`.
 
-### Протокол службы, версия 1
+### Service Protocol, Version 1
 
-Одна строка — один объект JSON в UTF-8. Пароль идёт только по stdin службы.
+One line is one JSON object in UTF-8. The password goes only through the service stdin.
 
-Лаунчер → служба:
+Launcher → service:
 
-| Сообщение | Ответ |
+| Message | Response |
 |---|---|
 | `{"id":1,"op":"listings"}` | `{"id":1,"ok":{"hosted":[{"address":"IP:port","name":"…"}],"bans":[{"address":"IP:port"}]}}` |
 | `{"id":2,"op":"launch","host":"1.2.3.4","port":7777,"nickname":"…","credentials":"C:\\…" \| null}` | `{"id":2,"ok":{"session":1}}` |
-| `{"reply":5,"password":"…","gender":0}` или `{"reply":5,"cancel":true}` | ответ на `credentials` |
+| `{"reply":5,"password":"…","gender":0}` or `{"reply":5,"cancel":true}` | reply to `credentials` |
 
-Ошибка любого запроса: `{"id":N,"error":"текст для игрока"}`.
+Any request error: `{"id":N,"error":"player-facing text"}`.
 
-Служба → лаунчер (события):
+Service → launcher (events):
 
-- `{"event":"credentials","req":5,"name":"…","enroll":false}` — нужна форма
-  входа (`enroll: true` — регистрация: пароль от 8 символов дважды и пол 1/2).
-- `{"event":"exited","session":1,"code":0}` — игра закрылась; можно добавить
-  `"error":"…"`. Код не 0 — лаунчер показывает путь к журналу
+- `{"event":"credentials","req":5,"name":"…","enroll":false}` — login form needed
+  (`enroll: true` — registration: password at least 8 characters twice and gender 1/2).
+- `{"event":"exited","session":1,"code":0}` — the game closed; you can add
+  `"error":"…"`. Non-zero code — the launcher shows the path to the log
   `%LOCALAPPDATA%\SMP\launcher.log`.
 
-Если служба завершилась, лаунчер перезапустит её при следующем запросе.
-Каталог перед запуском всё равно перепроверяет служба: проверка в окне —
-только подсказка игроку.
+If the service exits, the launcher will restart it on the next request.
+The catalog is still rechecked by the service before launch: the window check is
+only a hint to the player.
 
-## Устройство
+## Structure
 
-| Путь | Что там |
+| Path | What it contains |
 |---|---|
-| `src/main.rs` | окно, команды для `ui/`, проверка ника и настройки подключения |
-| `src/backend.rs` | макет и связь со службой SMP |
-| `src/address.rs` | разбор IP и порта (как `addresses.py`) |
-| `src/store.rs` | избранное и настройки в SQLite |
-| `ui/` | вёрстка, стили и логика окна; `skyline.svg` взят с сайта |
-| `bridge/` | мост для backend на Python, служба-макет и тесты |
-| `tools/make_icons.py` | рисует `icons/` (нужен Pillow) |
+| `src/main.rs` | window, commands for `ui/`, nickname validation, and connection settings |
+| `src/backend.rs` | mock and communication with the SMP service |
+| `src/address.rs` | IP and port parsing (like `addresses.py`) |
+| `src/store.rs` | favorites and settings in SQLite |
+| `ui/` | layout, styles, and window logic; `skyline.svg` is from the site |
+| `bridge/` | bridge for the Python backend, mock service, and tests |
+| `tools/make_icons.py` | draws `icons/` (Pillow required) |
 
-Права на код прежнего лаунчера — [NOTICE-RU.md](NOTICE-RU.md): разбор адресов
-перенесён из `addresses.py` по заданию владельца SMP.
+Code rights for the previous launcher — [NOTICE-RU.md](NOTICE-RU.md): address parsing
+was moved from `addresses.py` by request of the SMP owner.

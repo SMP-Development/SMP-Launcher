@@ -1,18 +1,19 @@
-"""Мост SMP Launcher ↔ backend SMP по контракту версии 1.
+"""Bridge between SMP Launcher ↔ SMP backend under protocol version 1.
 
-Лаунчер на Rust запускает службу SMP и говорит с ней строками JSON через
-stdin/stdout. Этот модуль превращает прежний объект backend
-(`listings()`, `launch(host, port, nickname, credentials_path)`) в такую службу,
-а `smp_account_ui.credentials(name, enroll)` — в запрос формы входа в окне
-лаунчера. Пароль передаётся только по каналу stdin процесса и не записывается.
+The Rust launcher starts the SMP service and talks to it with JSON lines over
+stdin/stdout. This module turns the old backend object
+(`listings()`, `launch(host, port, nickname, credentials_path)`) into such a
+service, and `smp_account_ui.credentials(name, enroll)` into a login form
+request in the launcher window. The password is sent only through the process
+stdin channel and is not recorded.
 
-Пример службы SMP (файл кладёт владелец SMP рядом со своим backend):
+Example SMP service (the owner of SMP places this file next to their backend):
 
     import smp_bridge
     smp_bridge.run(lambda: MyProductionBackend())
 
-`run` подменяет модуль `smp_account_ui` до создания backend, поэтому backend
-импортирует его как обычно. Только стандартная библиотека Python 3.10+.
+`run` replaces the `smp_account_ui` module before the backend is created, so
+the backend imports it as usual. Only the Python 3.10+ standard library.
 """
 import itertools
 import json
@@ -43,22 +44,22 @@ class Bridge:
             self.wfile.write(line)
             self.wfile.flush()
 
-    # Замена smp_account_ui.credentials: спрашивает пароль в окне лаунчера.
+    # Replacement for smp_account_ui.credentials: asks for the password in the launcher window.
     def credentials(self, name, enroll):
         req = next(self._prompts)
         slot = {"done": threading.Event(), "reply": None}
         with self._replies_lock:
             if self._closed:
-                raise ValueError("Лаунчер закрыт")
+                raise ValueError("Launcher is closed")
             self._replies[req] = slot
         self.send({"event": "credentials", "req": req, "name": str(name), "enroll": bool(enroll)})
         slot["done"].wait()
         reply = slot["reply"]
         if not reply or reply.get("cancel"):
-            raise ValueError("Вход отменён")
+            raise ValueError("Login canceled")
         password, gender = reply.get("password"), reply.get("gender", 0)
         if not isinstance(password, str) or gender not in ((1, 2) if enroll else (0,)):
-            raise ValueError("Лаунчер прислал неверную форму входа")
+            raise ValueError("Launcher sent an invalid login form")
         return password, gender
 
     def serve(self):
@@ -75,7 +76,7 @@ class Bridge:
                 elif "op" in message:
                     threading.Thread(target=self._handle, args=(message,), daemon=True).start()
         finally:
-            # Лаунчер закрыт: незавершённые формы входа считаются отменёнными.
+            # Launcher closed: unfinished login forms are treated as canceled.
             with self._replies_lock:
                 self._closed = True
                 slots, self._replies = list(self._replies.values()), {}
@@ -101,23 +102,23 @@ class Bridge:
             elif op == "launch":
                 port = message["port"]
                 if not isinstance(port, int) or isinstance(port, bool):
-                    raise ValueError("Неверный порт")
+                    raise ValueError("Invalid port")
                 process = self.backend.launch(str(message["host"]), port, str(message["nickname"]),
                                               message.get("credentials"))
                 session = next(self._sessions)
                 watch = (process, session)
                 result = {"session": session}
             else:
-                raise ValueError(f"Неизвестная операция {op!r}")
+                raise ValueError(f"Unknown operation {op!r}")
             self.send({"id": mid, "ok": result})
-            # Следить за процессом только после ответа: «exited» не обгонит запуск.
+            # Watch the process only after replying: "exited" won't outrun launch.
             if watch:
                 threading.Thread(target=self._watch, args=watch, daemon=True).start()
         except (OSError, ValueError, KeyError, TypeError) as error:
             self.send({"id": mid, "error": str(error) or type(error).__name__})
         except Exception:
             traceback.print_exc(file=sys.stderr)
-            self.send({"id": mid, "error": "Внутренняя ошибка службы SMP"})
+            self.send({"id": mid, "error": "Internal SMP service error"})
 
     def _watch(self, process, session):
         import time
@@ -134,7 +135,7 @@ class Bridge:
 
 
 def run(make_backend):
-    """Запустить службу: протокол идёт по настоящему stdout, print() backend — в stderr."""
+    """Start the service: protocol goes through real stdout, backend print() goes to stderr."""
     rfile = open(sys.stdin.fileno(), "r", encoding="utf-8", newline="\n", closefd=False)
     wfile = open(sys.stdout.fileno(), "w", encoding="utf-8", newline="\n", closefd=False)
     sys.stdout = sys.stderr

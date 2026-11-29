@@ -9,7 +9,7 @@
     <clipPath id="disc"><circle cx="60" cy="60" r="44"/></clipPath>
   </defs>
   <circle cx="60" cy="60" r="58" fill="#0e0b2b"/>
-  <!-- Закатное солнце с полосами горизонта, как на логотипе Absolute RP, но без буквы -->
+  <!-- Sunset sun with horizon stripes, like the Absolute RP logo, but without the letter -->
   <g clip-path="url(#disc)">
     <rect x="0" y="0" width="120" height="120" fill="url(#sun)"/>
     <g fill="#120c33">

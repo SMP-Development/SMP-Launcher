@@ -1,7 +1,7 @@
-Права на код браузера серверов SMP и инструмент публикации
+Rights to the SMP server browser and publishing tool code
 
-Правообладатель разрешает запуск официального браузера SMP для подключения к игровым серверам. Разработчики серверов могут создавать собственные игровые режимы и подключать их по опубликованному протоколу SMP.
+The copyright holder permits running the official SMP browser to connect to game servers. Server developers may create their own game modes and connect them through the published SMP protocol.
 
-Для копирования исходного кода из файлов addresses.py, browser.py и owner.py, его переработки, использования в качестве основы другого продукта или распространения изменённой версии необходимо предварительное письменное разрешение правообладателя. При нарушении правообладатель оставляет за собой право потребовать прекращения нарушения и обратиться в суд.
+To copy source code from `addresses.py`, `browser.py`, and `owner.py`, adapt it, use it as the basis of another product, or distribute a modified version, you need prior written permission from the copyright holder. In case of infringement, the copyright holder reserves the right to demand that the infringement stop and to take legal action.
 
-Уведомление распространяется на оригинальный код перечисленных файлов с момента их первой публикации. Ранее предоставленные лицензии, применимые исключения из авторского права и права, предусмотренные условиями площадки публикации, сохраняют силу. Лицензии ядра SMP, Absolute RP и сторонних компонентов указаны в соответствующих каталогах.
+This notice applies to the original code in the listed files from the moment of their first publication. Previously granted licenses, applicable copyright exceptions, and rights provided by the publishing platform’s terms remain in force. The licenses for the SMP core, Absolute RP, and third-party components are listed in the corresponding directories.

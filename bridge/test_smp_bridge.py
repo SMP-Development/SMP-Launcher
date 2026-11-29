@@ -1,4 +1,4 @@
-"""Мост без лаунчера: строки протокола через каналы в памяти."""
+"""Bridge without the launcher: protocol lines through in-memory channels."""
 import io
 import json
 import os
@@ -12,7 +12,7 @@ from smp_bridge import Bridge  # noqa: E402
 
 
 class Pipe(io.TextIOBase):
-    """Писатель, который кладёт каждую строку JSON в очередь."""
+    """Writer that puts each JSON line into a queue."""
 
     def __init__(self):
         self.lines = queue.Queue()
@@ -26,7 +26,7 @@ class Pipe(io.TextIOBase):
 
 
 class Lines:
-    """Читатель stdin: отдаёт строки, пока не закрыт."""
+    """stdin reader: yields lines until closed."""
 
     def __init__(self):
         self.q = queue.Queue()
@@ -94,17 +94,17 @@ class BridgeTests(unittest.TestCase):
         self.inp.put({"id": 1, "op": "launch", "host": "h", "port": 1, "nickname": "n"})
         req = self.out.take()["req"]
         self.inp.put({"reply": req, "cancel": True})
-        self.assertEqual(self.out.take(), {"id": 1, "error": "Вход отменён"})
+        self.assertEqual(self.out.take(), {"id": 1, "error": "Login canceled"})
         self.inp.put({"id": 2, "op": "launch", "host": "h", "port": "1", "nickname": "n"})
-        self.assertEqual(self.out.take(), {"id": 2, "error": "Неверный порт"})
+        self.assertEqual(self.out.take(), {"id": 2, "error": "Invalid port"})
         self.inp.put({"id": 3, "op": "format_disk"})
-        self.assertEqual(self.out.take()["error"], "Неизвестная операция 'format_disk'")
+        self.assertEqual(self.out.take()["error"], "Unknown operation 'format_disk'")
 
     def test_wrong_gender_rejected(self):
         self.inp.put({"id": 1, "op": "launch", "host": "h", "port": 1, "nickname": "n"})
         req = self.out.take()["req"]
         self.inp.put({"reply": req, "password": "12345678", "gender": 0})
-        self.assertEqual(self.out.take(), {"id": 1, "error": "Лаунчер прислал неверную форму входа"})
+        self.assertEqual(self.out.take(), {"id": 1, "error": "Launcher sent an invalid login form"})
 
 
 if __name__ == "__main__":

@@ -1,4 +1,4 @@
-//! Разбор адреса сервера, как в `addresses.py` из SMP-Hosted.
+//! Server address parsing, as in `addresses.py` from SMP-Hosted.
 
 use std::net::IpAddr;
 
@@ -6,31 +6,31 @@ pub const DEFAULT_PORT: u16 = 7777;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Endpoint {
-    /// Каноническая запись: `1.2.3.4:7777` или `[::1]:7777`.
+    /// Canonical form: `1.2.3.4:7777` or `[::1]:7777`.
     pub address: String,
     pub host: String,
     pub port: u16,
     pub ip: IpAddr,
 }
 
-const BAD: &str = "Введите IP и порт от 1 до 65535, например 127.0.0.1:7777";
+const BAD: &str = "Enter an IP and port from 1 to 65535, for example 127.0.0.1:7777";
 
-/// IP или IP:порт. IPv6 с портом пишется в скобках; голый IPv6 получает порт по умолчанию.
+/// IP or IP:port. IPv6 with a port is written in brackets; bare IPv6 gets the default port.
 pub fn endpoint(text: &str) -> Result<Endpoint, String> {
     let text = text.trim();
     if text.contains('%') {
-        return Err("Укажите IP без идентификатора интерфейса".into());
+            return Err("Specify an IP without the interface identifier".into());
     }
     let (host, port) = if let Some(rest) = text.strip_prefix('[') {
         let (host, suffix) = rest
             .split_once(']')
-            .ok_or("Формат IPv6 с портом: [адрес]:порт")?;
+            .ok_or("IPv6 format with port: [address]:port")?;
         if suffix.is_empty() {
             (host, None)
         } else if let Some(port) = suffix.strip_prefix(':') {
             (host, Some(port))
         } else {
-            return Err("Формат IPv6 с портом: [адрес]:порт".into());
+            return Err("IPv6 format with port: [address]:port".into());
         }
     } else if text.matches(':').count() == 1 {
         let (host, port) = text.split_once(':').unwrap();

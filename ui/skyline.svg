@@ -22,7 +22,7 @@
       <rect x="540" y="330" width="360" height="13"/>
     </g>
   </g>
-  <!-- Силуэт города: собственная иллюстрация -->
+  <!-- City silhouette: original illustration -->
   <g fill="#1a0b38">
     <rect x="0" y="330" width="1440" height="90"/>
     <rect x="60" y="250" width="70" height="170"/>
@@ -42,7 +42,7 @@
     <rect x="1075" y="190" width="6" height="4"/><rect x="1095" y="220" width="6" height="4"/>
     <rect x="1245" y="225" width="6" height="4"/><rect x="1265" y="260" width="6" height="4"/>
   </g>
-  <!-- Пальмы -->
+  <!-- Palm trees -->
   <g fill="#0d0624">
     <path d="M520 420 C522 360 530 300 548 250 L556 252 C540 302 534 362 534 420 Z"/>
     <path d="M552 250 C520 230 488 236 462 258 C494 244 524 246 552 256 Z"/>
@@ -56,7 +56,7 @@
     <path d="M872 278 C852 246 824 236 794 244 C824 248 848 264 868 286 Z"/>
     <path d="M872 278 C840 272 812 286 792 310 C818 292 844 286 870 286 Z"/>
   </g>
-  <!-- Неоновая сетка-набережная -->
+  <!-- Neon boardwalk grid -->
   <g stroke="#ff3ea5" stroke-width="2" opacity=".7">
     <line x1="0" y1="392" x2="1440" y2="392"/>
     <line x1="0" y1="408" x2="1440" y2="408"/>

@@ -1,4 +1,4 @@
-// SMP Launcher: окно. Данные и запуск — в Rust (src/main.rs) через invoke.
+// SMP Launcher: window. Data and launch are handled in Rust (src/main.rs) via invoke.
 "use strict";
 
 const tauri = window.__TAURI__ || browserMock();
@@ -17,7 +17,7 @@ const state = {
   prompt: null,
 };
 
-// ---------- Данные ----------
+// ---------- Data ----------
 function rows() {
   const hosted = state.catalog ? state.catalog.hosted : [];
   if (state.tab === "hosted") return hosted;
@@ -43,7 +43,7 @@ function setStatus(text, error = false) {
 
 const message = (e) => (typeof e === "string" ? e : (e && e.message) || "Неизвестная ошибка");
 
-// keepStatus: обновить список, не стирая итог сеанса («Сеанс завершён.»).
+// keepStatus: refresh the list without clearing the session result ("Session ended.").
 async function refresh(keepStatus = false) {
   if (state.loading) return;
   state.loading = true;
@@ -65,7 +65,7 @@ async function reloadFavorites() {
   state.favorites = await invoke("favorites");
 }
 
-// ---------- Отрисовка ----------
+// ---------- Rendering ----------
 function render() {
   const list = $("servers");
   const data = rows();
@@ -143,7 +143,7 @@ function switchTab(tab, focus) {
   if (focus) document.querySelector(`[data-tab="${tab}"]`).focus();
 }
 
-// ---------- Действия ----------
+// ---------- Actions ----------
 async function connect() {
   if (state.playing) return;
   const sel = current();
@@ -195,7 +195,7 @@ function move(delta) {
   select(data[i].address);
 }
 
-// ---------- Форма входа ----------
+// ---------- Login form ----------
 function nextPrompt() {
   if (state.prompt || !state.prompts.length) return;
   const p = (state.prompt = state.prompts.shift());
@@ -212,7 +212,7 @@ function nextPrompt() {
 async function answer(password, gender) {
   const p = state.prompt;
   state.prompt = null;
-  $("login-form").reset(); // пароль не остаётся в поле
+  $("login-form").reset(); // password is not left in the field
   if (p) {
     try {
       await invoke("answer_credentials", { id: p.id, password, gender });
@@ -244,7 +244,7 @@ $("login-dialog").addEventListener("close", () => {
   $("login-dialog").returnValue = "";
 });
 
-// ---------- Диалог «Добавить по IP» ----------
+// ---------- "Add by IP" dialog ----------
 $("add").addEventListener("click", () => {
   $("add-form").reset();
   $("add-error").textContent = "";
@@ -260,7 +260,7 @@ $("add-form").addEventListener("submit", async (event) => {
   }
 });
 
-// «Отмена» — обычная кнопка: Enter в поле отправляет форму, а не отменяет её.
+// "Cancel" is a regular button: Enter in the field submits the form, not cancel it.
 for (const button of document.querySelectorAll("[data-cancel]")) {
   button.addEventListener("click", () => button.closest("dialog").close("cancel"));
 }
@@ -270,7 +270,7 @@ $("show-notice").addEventListener("click", async () => {
   $("notice-dialog").showModal();
 });
 
-// ---------- Клавиатура и мышь ----------
+// ---------- Keyboard and mouse ----------
 const list = $("servers");
 list.addEventListener("click", (e) => {
   const li = e.target.closest("li");
@@ -298,7 +298,7 @@ for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
 }
 document.addEventListener("keydown", (e) => {
   if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
-    e.preventDefault(); // вместо перезагрузки страницы — обновить каталог
+    e.preventDefault(); // refresh the catalog instead of reloading the page
     refresh();
   }
 });
@@ -313,7 +313,7 @@ $("nickname").addEventListener("keydown", (e) => {
   if (e.key === "Enter") connect();
 });
 
-// ---------- Старт ----------
+// ---------- Start ----------
 listen("credentials", (e) => {
   state.prompts.push(e.payload);
   nextPrompt();
@@ -340,7 +340,7 @@ listen("game-exited", (e) => {
   refresh();
 })();
 
-// Для просмотра ui/ в обычном браузере без Tauri: те же команды в памяти.
+// To view ui/ in a regular browser without Tauri: the same commands in memory.
 function browserMock() {
   const handlers = {};
   const emit = (name, payload) => (handlers[name] || []).forEach((h) => h({ payload }));

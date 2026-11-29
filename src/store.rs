@@ -1,5 +1,5 @@
-//! Избранное и настройки в SQLite. Схема совпадает с прежним лаунчером на Tk,
-//! поэтому его база открывается без переноса данных.
+//! Favorites and settings in SQLite. The schema matches the old Tk launcher,
+//! so its database opens without data migration.
 
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
@@ -29,7 +29,7 @@ impl Store {
         Self::init(Connection::open(path).map_err(err)?)
     }
 
-    /// База в памяти: макет и тесты ничего не оставляют на диске.
+    /// In-memory database: the mock and tests leave nothing on disk.
     pub fn memory() -> Result<Self, String> {
         Self::init(Connection::open_in_memory().map_err(err)?)
     }

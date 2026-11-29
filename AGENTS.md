@@ -1,9 +1,11 @@
 # SMP Launcher
 
-Окно лаунчера на Rust/Tauri. Не переносите в него серверную авторизацию,
-каталог администратора и запуск игры — это делает служба SMP по протоколу из
-README. Не логируйте и не сохраняйте пароль. Не добавляйте телеметрию, CDN,
-автообновление, npm и непроверенные зависимости. Стиль — как у сайта Absolute
-RP (`ui/style.css`): системные шрифты, свои SVG. Протокол службы меняется только
-вместе с версией и по согласованию с владельцем SMP. Перед коммитом:
-`cargo test` и `python -I bridge/test_smp_bridge.py`.
+All `.md` files and code comments in this repository must be written in English.
+
+Launcher window on Rust/Tauri. Do not move server-side authentication,
+the admin catalog, or game launch into it — the SMP service handles that via the protocol in
+README. Do not log or store passwords. Do not add telemetry, CDN,
+auto-update, npm, or unverified dependencies. Style should match the Absolute
+RP site (`ui/style.css`): system fonts, custom SVGs. The service protocol changes only
+with the version and with the SMP owner's approval. Before committing:
+`cargo test` and `python -I bridge/test_smp_bridge.py`.

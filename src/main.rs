@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
-//! SMP Launcher: окно браузера серверов. Логику входа, каталога и запуска игры
-//! выполняет служба SMP (см. backend.rs); здесь только окно, избранное и настройки.
+//! SMP Launcher: server browser window. Login, catalog, and game launch logic
+//! are handled by the SMP service (see backend.rs); this file contains only the
+//! window, favorites, and settings.
 
 mod address;
 mod backend;
@@ -19,7 +20,7 @@ use tauri::{AppHandle, Emitter, Manager, State};
 const NOTICE: &str = include_str!("../NOTICE-RU.md");
 const TLS_FILES: [&str; 3] = ["ca.pem", "cert.pem", "key.pem"];
 
-/// То, что нужно потокам службы SMP: окно для событий, ожидающие формы входа, сеанс.
+/// What SMP service threads need: a window for events, pending login forms, a session.
 #[derive(Default)]
 struct Shared {
     app: OnceLock<AppHandle>,
@@ -69,7 +70,7 @@ impl Shared {
             }),
             exit: Arc::new(move |code, error| {
                 if exit.game.lock().unwrap().take().is_none() {
-                    return; // служба перезапущена без активного сеанса
+                    return; // service restarted without an active session
                 }
                 let message = match (code, error) {
                     (_, Some(e)) => e,
@@ -248,7 +249,7 @@ fn main() {
         Some((program, args)) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
         None => Backend::Demo(shared.hooks()),
     };
-    // Макет не трогает настоящую базу, если путь не задан явно.
+    // The mock does not touch the real database if no path is specified.
     let store = match (&opts.database, demo) {
         (Some(path), _) => Store::open(path),
         (None, true) => Store::memory(),

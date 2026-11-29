@@ -1,9 +1,9 @@
-"""Служба-макет для проверки лаунчера целиком: без SMP, сети и игры.
+"""Mock service for testing the launcher end to end: no SMP, network, or game.
 
     smp-launcher.exe --host python -I bridge/demo_host.py
 
-Backend спрашивает пароль через smp_account_ui, как настоящий, и сразу
-«завершает» сеанс. Пароль ни с чем не сравнивается и не сохраняется.
+The backend asks for a password through `smp_account_ui`, like the real one, and immediately
+“ends” the session. The password is not checked against anything and is not saved.
 """
 import os
 import sys
@@ -24,14 +24,14 @@ class DemoProcess:
 class DemoBackend:
     def listings(self):
         return {"hosted": [
-            {"address": "127.0.0.1:7777", "name": "Absolute RP · служба-макет"},
-            {"address": "127.0.0.1:7778", "name": "Тестовый сервер · служба-макет"},
+            {"address": "127.0.0.1:7777", "name": "Absolute RP · demo service"},
+            {"address": "127.0.0.1:7778", "name": "Test server · demo service"},
         ], "bans": []}
 
     def launch(self, host, port, nickname, credentials_path):
         import smp_account_ui
         if nickname == "бан":
-            raise ValueError("Сервер заблокирован")
+            raise ValueError("Server is blocked")
         smp_account_ui.credentials(nickname, False)
         return DemoProcess()
 
