@@ -1,18 +1,10 @@
 # SMP Launcher
 
-Give Windows x64 players the current `SMP-Client.exe`. Choose a nickname and server, then click "Connect". At the first connection select `game_scarlett_master.exe` from Xbox version 1.0.2.1. SMP remembers the game folder and supplies its compatible VIctory (CoolFox) build and native multiplayer adapter. If WebView2 is missing, the launcher asks before running Microsoft's Evergreen online installer.
+Send the player `dist/SMP.exe`. On Windows x64, choose a nickname and a server, click Connect, then select the GTA VI installation folder containing `game_scarlett_master.exe` (Xbox 1.0.2.1). SMP remembers the folder. The EXE includes the compatible CoolFox runtime, ScriptHook VI with ocean-clock support, the multiplayer adapter and the free-roam checkpoint. When needed, it installs WebView2 using Microsoft's online installer.
 
 For Absolute RP, no invitation is required. After the game starts, the server shows a web registration or login form for the chosen nickname. A password is required on every login. The gamemode determines the account, character creation, and access policy. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
 
-The game also needs the compatible local ScriptHook VI core and a free-roam save for this build. SMP looks in the game folder and previous SMP installations. If detection fails, select the installed `shvi_core.dll` and your local `SARC…/v1/0` save, with its sibling `1` and `manifest` files. SMP copies the slot into a separate multiplayer profile. On the first launch, the game may show the Rockstar terms.
-
-The launcher prefers a local ScriptHook VI core with SMP ocean-clock support.
-Install it as `shvi/shvi_core.dll` inside the game folder or set
-`VICTORY_LOAD_DLLS` to its full path before starting the launcher. The same
-checksum check applies to both locations.
-With the older compatible core, the game receives the server's weather while
-wave crests can occur at different times for different players. The startup
-log at `%LOCALAPPDATA%/SMP/launcher.log` identifies this case.
+SMP starts the game with a separate multiplayer save directory. It seeds its own slot on every connection. Story progress and autosaves stay in the player's single-player profile. On the first launch, the game may show the Rockstar terms.
 
 The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. The commands below launch the development UI.
 

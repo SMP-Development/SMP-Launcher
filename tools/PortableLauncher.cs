@@ -3,18 +3,54 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
 internal static class PortableLauncher
 {
+    private static void RestoreStartupFiles(Assembly app, string directory)
+    {
+        string[] names = { "shvi/shvi_core.dll", "app/work/SMP-Absolute-RP/smp/adapters/gta6/open-world-1.0.2.1.zip" };
+        using (Stream resource = app.GetManifestResourceStream("client.zip"))
+        using (var zip = new ZipArchive(resource, ZipArchiveMode.Read))
+        using (var hash = SHA256.Create()) {
+            foreach (string name in names) {
+                var entry = zip.GetEntry(name);
+                string path = Path.Combine(directory, name);
+                if (File.Exists(path) && new FileInfo(path).Length == entry.Length) {
+                    using (var local = File.OpenRead(path))
+                    using (var original = entry.Open()) {
+                        if (BitConverter.ToString(hash.ComputeHash(local)) == BitConverter.ToString(hash.ComputeHash(original)))
+                            continue;
+                    }
+                }
+                Directory.CreateDirectory(Path.GetDirectoryName(path));
+                string temp = path + "." + Guid.NewGuid().ToString("N");
+                try {
+                    using (var input = entry.Open())
+                    using (var output = new FileStream(temp, FileMode.CreateNew, FileAccess.Write))
+                        input.CopyTo(output);
+                    if (File.Exists(path)) File.Replace(temp, path, null);
+                    else {
+                        try { File.Move(temp, path); }
+                        catch (IOException) { if (!File.Exists(path)) throw; }
+                    }
+                } finally { File.Delete(temp); }
+            }
+        }
+    }
+
     private static string InstallPayload(string data)
     {
         Assembly app = Assembly.GetExecutingAssembly();
         string root = Path.GetFullPath(Path.Combine(data, "bin"));
         Directory.CreateDirectory(root);
         string final = Path.Combine(root, app.ManifestModule.ModuleVersionId.ToString("N").Substring(0, 16));
-        if (Directory.Exists(final)) return final;
+        if (Directory.Exists(final)) {
+            RestoreStartupFiles(app, final);
+            return final;
+        }
         string staging = Path.Combine(root, Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(staging);
         try {
@@ -57,10 +93,7 @@ internal static class PortableLauncher
             string dir = InstallPayload(data);
             if (args.Length == 1 && args[0] == "--extract-only") return 0;
             if (!HasWebView()) {
-                if (MessageBox.Show("Для интерфейса SMP нужен Microsoft Edge WebView2. Установить его с серверов Microsoft?",
-                                    "SMP Launcher", MessageBoxButtons.YesNo, MessageBoxIcon.Question)
-                        != DialogResult.Yes) return 0;
-                using (Process install = Process.Start(Path.Combine(dir, "MicrosoftEdgeWebview2Setup.exe"), "/install")) {
+                using (Process install = Process.Start(Path.Combine(dir, "MicrosoftEdgeWebview2Setup.exe"), "/silent /install")) {
                     install.WaitForExit();
                     if (!HasWebView()) throw new IOException("Не удалось установить WebView2. Код " + install.ExitCode);
                 }
