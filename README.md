@@ -6,7 +6,7 @@ For Absolute RP, no invitation is required. After the game starts, the server sh
 
 SMP starts the game with a separate multiplayer save directory. It seeds its own slot on every connection. Story progress and autosaves stay in the player's single-player profile. On the first launch, the game may show the Rockstar terms.
 
-The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. The commands below launch the development UI.
+The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. When only the gamemode panels changed, `toolsefresh-player-ui.ps1` rebuilds `dist/SMP.exe` with `../Absolute-RP/ui` as its `server-ui` and keeps the rest of the bundle unchanged (needs only the .NET Framework 4 compiler that ships with Windows). The commands below launch the development UI.
 
 SMP server browser in Rust ([Tauri 2](https://tauri.app)) styled after the site
 Absolute RP: night on Ocean Drive, pink neon, turquoise, sunset over Vice City.
@@ -134,6 +134,8 @@ only a hint to the player.
 | `ui/` | layout, styles, and window logic; `skyline.svg` is from the site |
 | `bridge/` | bridge for the Python backend, mock service, and tests |
 | `tools/make_icons.py` | draws `icons/` (Pillow required) |
+| `tools/PortableLauncher.cs` | the `SMP.exe` wrapper that unpacks the bundled `client.zip` |
+| `tools/refresh-player-ui.ps1` | rebuilds `dist/SMP.exe` with the current gamemode panels |
 
 Code rights for the previous launcher — [NOTICE-RU.md](NOTICE-RU.md): address parsing
 was moved from `addresses.py` by request of the SMP owner.
