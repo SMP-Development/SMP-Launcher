@@ -4,11 +4,40 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Security.Cryptography;
+using System.Text.RegularExpressions;
 using System.Windows.Forms;
 using Microsoft.Win32;
 
+// SMP.exe: the launcher plus one bundled SMP version (the "client.zip" resource).
+// The bundle is unpacked into %LOCALAPPDATA%\SMP\versions\<version>\ next to the versions the
+// launcher downloads, and the launcher runs from its own copy in %LOCALAPPDATA%\SMP\launcher\,
+// so a replaced version can be deleted while the window is open.
 internal static class PortableLauncher
 {
+    private const string Manifest = "smp-version.json";
+    // Bundles built before versioning have no manifest: they are SMP 0.3.0.
+    private const string LegacyVersion = "0.3.0";
+    private const string LegacyManifest = "{\"version\":\"0.3.0\",\"service\":[\"python/SMP-Host.exe\",\"catalog\"]}";
+
+    private static string BundleId(Assembly app)
+    {
+        return app.ManifestModule.ModuleVersionId.ToString("N").Substring(0, 16);
+    }
+
+    private static string ReadEntry(ZipArchive zip, string name)
+    {
+        var entry = zip.GetEntry(name);
+        if (entry == null) return null;
+        using (var reader = new StreamReader(entry.Open())) return reader.ReadToEnd();
+    }
+
+    private static string VersionOf(string manifest)
+    {
+        var m = Regex.Match(manifest ?? "", "\"version\"\\s*:\\s*\"(\\d{1,6}\\.\\d{1,6}\\.\\d{1,6})\"");
+        if (!m.Success) throw new InvalidDataException("В комплекте SMP повреждён " + Manifest + ".");
+        return m.Groups[1].Value;
+    }
+
     private static void RestoreStartupFiles(Assembly app, string directory)
     {
         string[] names = { "shvi/shvi_core.dll", "app/work/SMP-Absolute-RP/smp/adapters/gta6/open-world-1.0.2.1.zip" };
@@ -17,6 +46,7 @@ internal static class PortableLauncher
         using (var hash = SHA256.Create()) {
             foreach (string name in names) {
                 var entry = zip.GetEntry(name);
+                if (entry == null) continue;
                 string path = Path.Combine(directory, name);
                 if (File.Exists(path) && new FileInfo(path).Length == entry.Length) {
                     using (var local = File.OpenRead(path))
@@ -41,37 +71,78 @@ internal static class PortableLauncher
         }
     }
 
-    private static string InstallPayload(string data)
+    private static void Extract(ZipArchive zip, string staging)
     {
-        Assembly app = Assembly.GetExecutingAssembly();
-        string root = Path.GetFullPath(Path.Combine(data, "bin"));
-        Directory.CreateDirectory(root);
-        string final = Path.Combine(root, app.ManifestModule.ModuleVersionId.ToString("N").Substring(0, 16));
-        if (Directory.Exists(final)) {
-            RestoreStartupFiles(app, final);
+        Directory.CreateDirectory(staging);
+        foreach (var entry in zip.Entries) {
+            if (entry.FullName.EndsWith("/")) continue;
+            string path = Path.GetFullPath(Path.Combine(staging, entry.FullName));
+            if (!path.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException("Некорректный путь в комплекте SMP.");
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            using (Stream input = entry.Open())
+            using (Stream output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
+                input.CopyTo(output);
+        }
+    }
+
+    // Unpacks the bundled version unless this very build is already there. Returns its folder.
+    private static string InstallBundle(Assembly app, string versions, out string releasesUrl)
+    {
+        string id = BundleId(app);
+        using (Stream resource = app.GetManifestResourceStream("client.zip"))
+        using (var zip = new ZipArchive(resource, ZipArchiveMode.Read)) {
+            string manifest = ReadEntry(zip, Manifest);
+            string version = manifest == null ? LegacyVersion : VersionOf(manifest);
+            releasesUrl = (ReadEntry(zip, "releases-url.txt") ?? "").Trim();
+            Directory.CreateDirectory(versions);
+            string final = Path.Combine(versions, version);
+            string marker = Path.Combine(final, ".bundle-id");
+            if (File.Exists(marker) && File.ReadAllText(marker).Trim() == id) {
+                RestoreStartupFiles(app, final);
+                return final;
+            }
+            string staging = Path.Combine(versions, ".staging-" + Guid.NewGuid().ToString("N"));
+            try {
+                Extract(zip, staging);
+                if (manifest == null) File.WriteAllText(Path.Combine(staging, Manifest), LegacyManifest);
+                File.WriteAllText(Path.Combine(staging, ".bundle-id"), id);
+                if (Directory.Exists(final)) {
+                    // A running game keeps the old copy busy: then the next start replaces it.
+                    try { Directory.Delete(final, true); }
+                    catch (IOException) { return final; }
+                    catch (UnauthorizedAccessException) { return final; }
+                }
+                Directory.Move(staging, final);
+            } finally {
+                if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            }
             return final;
         }
-        string staging = Path.Combine(root, Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(staging);
-        try {
-            using (Stream resource = app.GetManifestResourceStream("client.zip"))
-            using (var zip = new ZipArchive(resource, ZipArchiveMode.Read)) {
-                foreach (ZipArchiveEntry entry in zip.Entries) {
-                    string path = Path.GetFullPath(Path.Combine(staging, entry.FullName));
-                    if (!path.StartsWith(staging + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
-                        throw new InvalidDataException("Некорректный путь в комплекте SMP.");
-                    Directory.CreateDirectory(Path.GetDirectoryName(path));
-                    using (Stream input = entry.Open())
-                    using (Stream output = new FileStream(path, FileMode.CreateNew, FileAccess.Write))
-                        input.CopyTo(output);
-                }
-            }
-            try { Directory.Move(staging, final); }
-            catch (IOException) { if (!Directory.Exists(final)) throw; }
-        } finally {
+    }
+
+    // The launcher runs from its own folder, not from a version that may be deleted.
+    private static string InstallLauncher(Assembly app, string bundle, string data)
+    {
+        string dir = Path.Combine(data, "launcher", BundleId(app));
+        string exe = Path.Combine(dir, "smp-launcher.exe");
+        if (!File.Exists(exe)) {
+            string staging = dir + ".staging";
             if (Directory.Exists(staging)) Directory.Delete(staging, true);
+            Directory.CreateDirectory(staging);
+            foreach (string name in new [] { "smp-launcher.exe", "WebView2Loader.dll" }) {
+                string from = Path.Combine(bundle, name);
+                if (File.Exists(from)) File.Copy(from, Path.Combine(staging, name));
+            }
+            try { Directory.Move(staging, dir); }
+            catch (IOException) { if (!File.Exists(exe)) throw; }
         }
-        return final;
+        // Older launcher copies are left by earlier builds; remove those not in use.
+        foreach (string old in Directory.GetDirectories(Path.Combine(data, "launcher"))) {
+            if (string.Equals(old, dir, StringComparison.OrdinalIgnoreCase)) continue;
+            try { Directory.Delete(old, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
+        }
+        return exe;
     }
 
     private static bool HasWebView()
@@ -85,33 +156,42 @@ internal static class PortableLauncher
         return false;
     }
 
+    private static string Quote(string s) { return "\"" + s + "\""; }
+
     [STAThread]
     private static int Main(string[] args)
     {
+        bool extractOnly = args.Length == 1 && args[0] == "--extract-only";
         try {
+            Assembly app = Assembly.GetExecutingAssembly();
             string data = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "SMP");
-            string dir = InstallPayload(data);
-            if (args.Length == 1 && args[0] == "--extract-only") return 0;
+            string releasesUrl;
+            string bundle = InstallBundle(app, Path.Combine(data, "versions"), out releasesUrl);
+            string launcher = InstallLauncher(app, bundle, data);
+            if (extractOnly) return 0;
             if (!HasWebView()) {
-                using (Process install = Process.Start(Path.Combine(dir, "MicrosoftEdgeWebview2Setup.exe"), "/silent /install")) {
+                using (Process install = Process.Start(Path.Combine(bundle, "MicrosoftEdgeWebview2Setup.exe"), "/silent /install")) {
                     install.WaitForExit();
                     if (!HasWebView()) throw new IOException("Не удалось установить WebView2. Код " + install.ExitCode);
                 }
             }
-            string command = "--database \"" + Path.Combine(data, "servers.sqlite3") + "\" --host \""
-                + Path.Combine(dir, @"python\SMP-Host.exe") + "\" catalog";
-            var start = new ProcessStartInfo(Path.Combine(dir, "smp-launcher.exe"), command);
+            string command = "--database " + Quote(Path.Combine(data, "servers.sqlite3"))
+                + " --versions " + Quote(Path.Combine(data, "versions"));
+            if (releasesUrl.Length > 0) command += " --releases " + Quote(releasesUrl);
+            var start = new ProcessStartInfo(launcher, command);
             start.UseShellExecute = false;
-            start.WorkingDirectory = dir;
-            start.EnvironmentVariables["SMP_PUBLIC_ENDPOINT"] = File.ReadAllText(Path.Combine(dir, "server-address.txt")).Trim();
+            start.WorkingDirectory = Path.GetDirectoryName(launcher);
             if (String.IsNullOrWhiteSpace(start.EnvironmentVariables["SMP_NICKNAME"]))
                 start.EnvironmentVariables["SMP_NICKNAME"] = "Player_" + Guid.NewGuid().ToString("N").Substring(0, 10);
+            // The catalog check runs before any version is chosen, so it uses the bundled endpoint.
+            string endpoint = Path.Combine(bundle, "server-address.txt");
+            if (File.Exists(endpoint)) start.EnvironmentVariables["SMP_PUBLIC_ENDPOINT"] = File.ReadAllText(endpoint).Trim();
             using (Process window = Process.Start(start)) {
                 window.WaitForExit();
                 return window.ExitCode;
             }
         } catch (Exception error) {
-            if (args.Length == 1 && args[0] == "--extract-only") {
+            if (extractOnly) {
                 Console.Error.WriteLine(error.Message);
                 return 1;
             }

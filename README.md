@@ -105,7 +105,8 @@ Launcher → service:
 
 | Message | Response |
 |---|---|
-| `{"id":1,"op":"listings"}` | `{"id":1,"ok":{"hosted":[{"address":"IP:port","name":"…"}],"bans":[{"address":"IP:port"}]}}` |
+| `{"id":1,"op":"listings"}` | `{"id":1,"ok":{"hosted":[{"address":"IP:port","name":"…","smp":"0.3"}],"bans":[{"address":"IP:port"}]}}`; `smp` (optional) is the SMP line the server requires |
+| `{"id":3,"op":"probe","host":"1.2.3.4","port":7777}` | `{"id":3,"ok":{"smp":"0.3.1"}}`: the SMP version of a server outside the catalog (several versions, below) |
 | `{"id":2,"op":"launch","host":"1.2.3.4","port":7777,"nickname":"…","credentials":"C:\\…" \| null}` | `{"id":2,"ok":{"session":1}}` |
 | `{"reply":5,"password":"…","gender":0}` or `{"reply":5,"cancel":true}` | reply to `credentials` |
 
@@ -123,19 +124,76 @@ If the service exits, the launcher will restart it on the next request.
 The catalog is still rechecked by the service before launch: the window check is
 only a hint to the player.
 
+## SMP Versions
+
+Every server now requires a compatible SMP version, so the launcher keeps several SMP versions side
+by side and starts the one each server needs. Developers of server modes are not forced to port
+their code, and players can play on old and new servers.
+
+- **A version** is a whole client bundle (service, game runtime, SHVI, adapter, panels) in
+  `%LOCALAPPDATA%\SMP\versions\<major.minor.patch>\`. Its root holds `smp-version.json`:
+  `{"version":"0.3.1","service":["python/SMP-Host.exe","catalog"]}`, the service command relative
+  to the bundle. One service runs at a time, the one of the version in use.
+- **Compatibility** is `major.minor`. A patch never changes the SDK API, so any patch of the line
+  plays on the server. The launcher learns the line from the `smp` field of the catalog entry, or
+  asks the service with `probe` for servers outside the catalog. If neither answers, it uses the
+  newest installed version and says so.
+- **Choosing a version**, as decided by the SMP owner: the installed patch of the line is still
+  on the SMP site: play it. It was removed (for example after a vulnerability): download the
+  newest newer patch of the same line and delete the removed one. There is no newer patch: play
+  the installed one anyway, with a warning. Nothing of the line is installed: download its newest
+  patch. If the site cannot be reached, the installed version plays.
+- **The SMP site** publishes `releases.json` and its signature `releases.json.sig`:
+
+  ```json
+  {"format": 1, "releases": [
+    {"version": "0.3.2", "url": "https://…/smp-0.3.2.zip", "sha256": "<64 hex>", "size": 33345152}
+  ]}
+  ```
+
+  The signature is Ed25519 over the exact bytes of `releases.json`, as 128 hex characters. The
+  launcher accepts it only with a public key built into it (`SMP_RELEASE_KEYS` at build time,
+  64 hex characters, comma-separated); without a key it downloads nothing. Each archive must
+  match the size and SHA-256 from the signed index and contain `smp-version.json` with the same
+  version; archive paths cannot leave the version folder. Archives come over HTTPS.
+- **Releasing** is done with `smp-release` (`cargo build --release --bin smp-release`):
+
+  ```powershell
+  smp-release pack D:\build\smp-0.3.2 smp-0.3.2.zip
+  smp-release add releases.json smp-0.3.2.zip https://…/smp-0.3.2.zip
+  smp-release remove releases.json 0.3.1
+  smp-release sign releases.json D:\keys\smp-release.seed
+  smp-release key D:\keys\smp-release.seed
+  ```
+
+  The seed file holds 32 random bytes as 64 hex characters (`openssl rand -hex 32`); keep it off
+  the web server and out of Git. `key` prints the public key for `SMP_RELEASE_KEYS`.
+  Removing a version from `releases.json` (and signing again) is how a vulnerable patch is
+  withdrawn: launchers that have it switch to a newer patch on the next connection.
+- **SMP.exe** carries one bundled version and the launcher. On start it unpacks the bundle into
+  `versions\<version>\` (bundles without `smp-version.json` are SMP 0.3.0), copies the launcher to
+  `%LOCALAPPDATA%\SMP\launcher\` and runs it with `--versions` and, if the bundle has
+  `releases-url.txt`, `--releases`. `tools/refresh-player-ui.ps1 -Launcher … -Version … -ReleasesUrl …`
+  rebuilds `dist/SMP.exe` with these files.
+
+Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
+`SMP_RELEASES_URL` from the build), `--release-key HEX` (an extra key, for testing).
+
 ## Structure
 
 | Path | What it contains |
 |---|---|
 | `src/main.rs` | window, commands for `ui/`, nickname validation, and connection settings |
-| `src/backend.rs` | mock and communication with the SMP service |
+| `src/backend.rs` | mock and communication with the SMP service, one service per SMP version |
+| `src/versions.rs` | SMP versions: signed release index, choosing, downloading and installing a version |
+| `src/bin/smp-release.rs` | release tool for the SMP owner: pack, add, remove, sign |
 | `src/address.rs` | IP and port parsing (like `addresses.py`) |
 | `src/store.rs` | favorites and settings in SQLite |
 | `ui/` | layout, styles, and window logic; `skyline.svg` is from the site |
 | `bridge/` | bridge for the Python backend, mock service, and tests |
 | `tools/make_icons.py` | draws `icons/` (Pillow required) |
-| `tools/PortableLauncher.cs` | the `SMP.exe` wrapper that unpacks the bundled `client.zip` |
-| `tools/refresh-player-ui.ps1` | rebuilds `dist/SMP.exe` with the current gamemode panels |
+| `tools/PortableLauncher.cs` | the `SMP.exe` wrapper: unpacks the bundled version and starts the launcher |
+| `tools/refresh-player-ui.ps1` | rebuilds `dist/SMP.exe` with the current gamemode panels, launcher and version files |
 
 Code rights for the previous launcher — [NOTICE-RU.md](NOTICE-RU.md): address parsing
 was moved from `addresses.py` by request of the SMP owner.

@@ -21,8 +21,11 @@ const state = {
 function rows() {
   const hosted = state.catalog ? state.catalog.hosted : [];
   if (state.tab === "hosted") return hosted;
-  const names = new Map(hosted.map((r) => [r.address, r.name]));
-  return state.favorites.map((f) => ({ address: f.address, name: names.get(f.address) || f.name }));
+  const known = new Map(hosted.map((r) => [r.address, r]));
+  return state.favorites.map((f) => {
+    const h = known.get(f.address);
+    return { address: f.address, name: h ? h.name : f.name, smp: h ? h.smp : null };
+  });
 }
 
 function access(address) {
@@ -42,6 +45,9 @@ function setStatus(text, error = false) {
 }
 
 const message = (e) => (typeof e === "string" ? e : (e && e.message) || "Неизвестная ошибка");
+
+// "0.3" -> " · SMP 0.3": the SMP line the server requires, when the catalog says so.
+const line = (r) => (r.smp ? " · SMP " + r.smp : "");
 
 // keepStatus: refresh the list without clearing the session result ("Session ended.").
 async function refresh(keepStatus = false) {
@@ -80,8 +86,8 @@ function render() {
       li.setAttribute("role", "option");
       li.dataset.address = r.address;
       li.setAttribute("aria-selected", String(r.address === state.selected[state.tab]));
-      li.setAttribute("aria-label", `${r.name}, ${r.address}, ${a.text}`);
-      for (const [cls, text] of [["name", r.name], ["addr", r.address], ["state " + a.cls, a.text]]) {
+      li.setAttribute("aria-label", `${r.name}, ${r.address}${line(r)}, ${a.text}`);
+      for (const [cls, text] of [["name", r.name], ["addr", r.address + line(r)], ["state " + a.cls, a.text]]) {
         const span = document.createElement("span");
         span.className = cls;
         span.textContent = text;
@@ -119,7 +125,7 @@ function render() {
   if (sel) {
     const a = access(sel.address);
     $("sel-name").textContent = sel.name;
-    $("sel-address").textContent = `${sel.address} · ${a.text}`;
+    $("sel-address").textContent = `${sel.address}${line(sel)} · ${a.text}`;
     sign.textContent = a.sign;
     sign.className = "vacancy-sign " + (a.cls === "ok" ? "open" : a.cls);
   } else {
@@ -322,6 +328,10 @@ listen("credentials", (e) => {
   state.prompts.push(e.payload);
   nextPrompt();
 });
+// Version check and download before the game starts (several SMP versions).
+listen("smp-progress", (e) => {
+  if (state.playing) setStatus(e.payload.text);
+});
 listen("game-exited", (e) => {
   state.playing = false;
   setStatus(e.payload.message, e.payload.code !== 0);
@@ -342,7 +352,7 @@ listen("game-exited", (e) => {
     $("resolution").value = init.resolution;
     state.favorites = init.favorites;
     $("demo").hidden = !init.demo;
-    $("version").textContent = "SMP Launcher " + init.version;
+    $("version").textContent = "SMP Launcher " + init.version + (init.smp && init.smp.length ? " · SMP " + init.smp.join(", ") : "");
   } catch (e) {
     setStatus(message(e), true);
   }
@@ -359,7 +369,7 @@ function browserMock() {
   let prompt = 0;
   const pending = {};
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, version: "браузер",
+    init: () => ({ nickname: "", favorites, demo: true, version: "браузер", smp: ["0.3.1"],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile" }),
     save_resolution: ({ resolution }) => localStorage.setItem("smp-resolution", resolution),
@@ -367,8 +377,8 @@ function browserMock() {
       new Promise((ok) =>
         setTimeout(() => ok({
           hosted: [
-            { address: "127.0.0.1:7777", name: "Absolute RP · макет" },
-            { address: "127.0.0.1:7778", name: "Тестовый сервер · макет" },
+            { address: "127.0.0.1:7777", name: "Absolute RP · макет", smp: "0.3" },
+            { address: "127.0.0.1:7778", name: "Тестовый сервер · макет", smp: "0.4" },
             { address: "127.0.0.1:7779", name: "Закрытый сервер · макет" },
           ],
           bans: ["127.0.0.1:7779"],
@@ -395,12 +405,18 @@ function browserMock() {
       if (!/^[\p{L}\p{N} _]{3,24}$/u.test(nickname.trim())) throw "Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.";
       if (address === "127.0.0.1:7779") throw "Сервер заблокирован или каталог недоступен.";
       const id = ++prompt;
+      // A server on another SMP line: the mock shows the download steps first.
+      const download = address === "127.0.0.1:7778";
+      if (download) {
+        ["Проверка версии SMP…", "Загрузка SMP 0.4.0… 35%", "Загрузка SMP 0.4.0… 100%"]
+          .forEach((text, i) => setTimeout(() => emit("smp-progress", { text }), 300 * i));
+      }
       pending[id] = (password) =>
         setTimeout(() => emit("game-exited", password === null
           ? { code: 1, message: "Вход отменён" }
           : { code: 0, message: "Сеанс завершён." }), password === null ? 0 : 1500);
-      setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), 100);
-      return `Подключение к ${address}…`;
+      setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), download ? 1100 : 100);
+      return download ? `Подключение к ${address} · Установлена SMP 0.4.0.` : `Подключение к ${address} · SMP 0.3.1`;
     },
   };
   return {

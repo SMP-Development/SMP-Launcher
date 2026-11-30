@@ -1,13 +1,16 @@
 //! Connection to SMP. The launcher does not authorize the player, go to the network,
 //! or start the game by itself: the SMP service does that (`--host`), and the launcher
 //! talks to it with JSON lines over stdin/stdout (the protocol is described in README).
-//! Without `--host`, a mock is used.
+//! Without `--host`, a mock is used. With `--versions`, every SMP version installed side by side
+//! brings its own service, and the launcher starts the one the server needs (see versions.rs).
 
 use crate::address::endpoint;
+use crate::versions::{plan, Line, Plan, Source, Store, Version};
 use serde::Serialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex};
@@ -16,11 +19,14 @@ use std::time::Duration;
 
 const MAX_NAME: usize = 64;
 const LISTINGS_TIMEOUT: Duration = Duration::from_secs(20);
+const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Listing {
     pub address: String,
     pub name: String,
+    /// SMP line `major.minor` the server requires, when the catalog says so.
+    pub smp: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -34,7 +40,12 @@ impl Catalog {
         self.bans.iter().any(|b| b == address)
     }
 
-    /// `{"hosted": [{"address", "name"}], "bans": [{"address"}]}` from protocol version 1.
+    pub fn line(&self, address: &str) -> Option<Line> {
+        self.hosted.iter().find(|l| l.address == address)?.smp.as_deref().and_then(Line::parse)
+    }
+
+    /// `{"hosted": [{"address", "name", "smp"?}], "bans": [{"address"}]}` from protocol version 1;
+    /// `smp` (`"0.3"` or `"0.3.1"`) is the SMP line the server requires.
     /// Invalid entries are skipped; addresses are normalized to canonical form.
     pub fn from_value(v: &Value) -> Result<Self, String> {
         let list = |key: &str| {
@@ -55,8 +66,9 @@ impl Catalog {
                 .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
                 .filter(|n| !n.is_empty() && n.chars().count() <= MAX_NAME)
                 .unwrap_or_else(|| ep.address.clone());
+            let smp = entry.get("smp").and_then(Value::as_str).and_then(Line::parse).map(|l| l.to_string());
             if seen.insert(ep.address.clone()) {
-                hosted.push(Listing { address: ep.address, name });
+                hosted.push(Listing { address: ep.address, name, smp });
             }
         }
         let bans = list("bans")?
@@ -83,6 +95,7 @@ pub struct Hooks {
 pub enum Backend {
     Demo(Hooks),
     Bridge(Bridge),
+    Versions(Versions),
 }
 
 impl Backend {
@@ -100,11 +113,43 @@ impl Backend {
                 }))
             }
             Backend::Bridge(b) => Catalog::from_value(&b.request(json!({"op": "listings"}), Some(LISTINGS_TIMEOUT))?),
+            Backend::Versions(v) => Catalog::from_value(&v.current()?.request(json!({"op": "listings"}), Some(LISTINGS_TIMEOUT))?),
         }
     }
 
-    /// Начать сеанс. Конец сеанса придёт через `Hooks::exit`.
-    pub fn launch(&self, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str) -> Result<(), String> {
+    /// Installed SMP versions, newest first (empty without `--versions`).
+    pub fn installed(&self) -> Vec<String> {
+        match self {
+            Backend::Versions(v) => v.store.installed().iter().map(Version::to_string).collect(),
+            _ => Vec::new(),
+        }
+    }
+
+    /// Start a session. The end of the session arrives via `Hooks::exit`. With several SMP versions
+    /// it first picks (and if needed downloads) the version for `line`; the returned text is a
+    /// notice for the player (which version, and warnings).
+    #[allow(clippy::too_many_arguments)]
+    pub fn launch(
+        &self,
+        host: &str,
+        port: u16,
+        nickname: &str,
+        credentials: Option<&str>,
+        resolution: &str,
+        line: Option<Line>,
+        progress: &dyn Fn(String),
+    ) -> Result<Option<String>, String> {
+        match self {
+            Backend::Versions(v) => {
+                let (bridge, notice) = v.prepare(host, port, line, progress)?;
+                launch_on(&bridge, host, port, nickname, credentials, resolution).map(|_| Some(notice))
+            }
+            Backend::Bridge(b) => launch_on(b, host, port, nickname, credentials, resolution).map(|_| None),
+            Backend::Demo(_) => self.demo_launch(nickname).map(|_| None),
+        }
+    }
+
+    fn demo_launch(&self, nickname: &str) -> Result<(), String> {
         match self {
             Backend::Demo(hooks) => {
                 // The mock asks for a password like the real SMP and immediately "ends" the session.
@@ -120,14 +165,125 @@ impl Backend {
                 });
                 Ok(())
             }
-            Backend::Bridge(b) => {
-                let mut request = json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials});
-                if resolution != "profile" {
-                    request["resolution"] = json!(resolution);
-                }
-                b.request(request, None).map(drop)
+            _ => unreachable!(),
+        }
+    }
+}
+
+fn launch_on(b: &Bridge, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str) -> Result<(), String> {
+    let mut request = json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials});
+    if resolution != "profile" {
+        request["resolution"] = json!(resolution);
+    }
+    b.request(request, None).map(drop)
+}
+
+/// Several SMP versions; one service runs at a time, the one of the version in use.
+pub struct Versions {
+    store: Store,
+    source: Option<Source>,
+    hooks: Hooks,
+    active: Mutex<Option<(Version, Arc<Bridge>)>>,
+    installing: Mutex<()>,
+}
+
+impl Versions {
+    pub fn new(root: PathBuf, source: Option<Source>, hooks: Hooks) -> Self {
+        let store = Store::new(root);
+        store.cleanup();
+        Versions { store, source, hooks, active: Mutex::new(None), installing: Mutex::new(()) }
+    }
+
+    /// The service of version `v`; switching versions stops the previous service.
+    fn bridge(&self, v: Version) -> Result<Arc<Bridge>, String> {
+        let mut active = self.active.lock().unwrap();
+        if let Some((current, b)) = active.as_ref() {
+            if *current == v {
+                return Ok(b.clone());
             }
         }
+        let service = self.store.service(v)?;
+        let mut env = Vec::new();
+        // Each bundle names the public SMP endpoint it was built for.
+        if let Ok(text) = std::fs::read_to_string(service.dir.join("server-address.txt")) {
+            env.push(("SMP_PUBLIC_ENDPOINT".to_string(), text.trim().to_string()));
+        }
+        let program = service.program.to_string_lossy().into_owned();
+        let b = Arc::new(Bridge::new(program, service.args, self.hooks.clone()).in_dir(service.dir, env));
+        *active = Some((v, b.clone()));
+        Ok(b)
+    }
+
+    /// The service for the catalog: the version in use, else the newest installed.
+    fn current(&self) -> Result<Arc<Bridge>, String> {
+        if let Some((_, b)) = self.active.lock().unwrap().as_ref() {
+            return Ok(b.clone());
+        }
+        let newest = *self.store.installed().first().ok_or("Не установлена ни одна версия SMP.")?;
+        self.bridge(newest)
+    }
+
+    /// The SMP line of a server outside the catalog, asked through the current service
+    /// (`{"op":"probe"}` -> `{"smp":"0.3.1"}`). `None` when the service cannot tell.
+    fn probe(&self, host: &str, port: u16) -> Option<Line> {
+        let answer = self.current().ok()?.request(json!({"op": "probe", "host": host, "port": port}), Some(PROBE_TIMEOUT)).ok()?;
+        answer.get("smp").and_then(Value::as_str).and_then(Line::parse)
+    }
+
+    fn prepare(&self, host: &str, port: u16, line: Option<Line>, progress: &dyn Fn(String)) -> Result<(Arc<Bridge>, String), String> {
+        let _one = self.installing.lock().unwrap();
+        progress("Проверка версии SMP…".into());
+        let installed = self.store.installed();
+        let Some(line) = line.or_else(|| self.probe(host, port)) else {
+            let newest = *installed.first().ok_or("Не установлена ни одна версия SMP.")?;
+            return Ok((self.bridge(newest)?, format!("Сервер не сообщил версию SMP: запуск на SMP {newest}.")));
+        };
+        // Without a configured index only installed versions play (a build without downloads).
+        let index = self.source.as_ref().map(Source::index);
+        let failed = index.as_ref().and_then(|r| r.as_ref().err()).cloned();
+        let (version, notice) = match plan(line, &installed, index.as_ref().and_then(|r| r.as_ref().ok())) {
+            Plan::Use(v) => (v, format!("SMP {v}")),
+            Plan::UseRevoked(v) => (v, format!("SMP {v} убрана с сайта SMP, а исправленной версии {line} ещё нет: игра на прежней версии.")),
+            Plan::UseOffline(v) => (v, failed.map_or(format!("SMP {v}"), |e| format!("SMP {v} · {e}"))),
+            Plan::Missing => {
+                return Err(match (failed, &self.source) {
+                    (Some(e), _) => format!("Серверу нужна SMP {line}, а скачать её не удалось: {e}"),
+                    (None, Some(_)) => format!("Серверу нужна SMP {line}, но её нет на сайте SMP."),
+                    (None, None) => format!("Серверу нужна SMP {line}, а она не установлена."),
+                })
+            }
+            Plan::Install { release, replace } => {
+                let source = self.source.as_ref().expect("an install plan needs an index");
+                let index = index.and_then(Result::ok).expect("an install plan needs an index");
+                let entry = index.get(release).expect("the plan picks an indexed release");
+                progress(format!("Загрузка SMP {release}…"));
+                let body = source.download(entry)?;
+                let mut last = u64::MAX;
+                self.store.install(release, entry, body, &mut |done, total| {
+                    let percent = done * 100 / total.max(1);
+                    if percent != last {
+                        last = percent;
+                        progress(format!("Загрузка SMP {release}… {percent}%"));
+                    }
+                })?;
+                let mut notice = format!("Установлена SMP {release}");
+                if let Some(old) = replace {
+                    // The replaced version may run the catalog service: stop it before deleting.
+                    let mut active = self.active.lock().unwrap();
+                    if active.as_ref().is_some_and(|(v, _)| *v == old) {
+                        *active = None;
+                    }
+                    drop(active);
+                    match self.store.remove(old) {
+                        Ok(true) => notice += &format!(", SMP {old} удалена"),
+                        Ok(false) => notice += &format!(", SMP {old} будет удалена при следующем запуске"),
+                        Err(e) => notice += &format!(". {e}"),
+                    }
+                }
+                (release, notice + ".")
+            }
+        };
+        Ok((self.bridge(version)?, notice))
     }
 }
 
@@ -137,11 +293,15 @@ struct Conn {
     child: Child,
     stdin: Arc<Mutex<ChildStdin>>,
     alive: Arc<AtomicBool>,
+    /// Set before the launcher stops the service itself: that is not the end of a game.
+    stopping: Arc<AtomicBool>,
 }
 
 pub struct Bridge {
     program: String,
     args: Vec<String>,
+    dir: Option<PathBuf>,
+    env: Vec<(String, String)>,
     hooks: Hooks,
     conn: Mutex<Option<Conn>>,
     pending: Pending,
@@ -157,12 +317,23 @@ fn send(stdin: &Mutex<ChildStdin>, msg: &Value) -> Result<(), String> {
 
 impl Bridge {
     pub fn new(program: String, args: Vec<String>, hooks: Hooks) -> Self {
-        Bridge { program, args, hooks, conn: Mutex::new(None), pending: Default::default(), next: AtomicU64::new(1) }
+        Bridge { program, args, dir: None, env: Vec::new(), hooks, conn: Mutex::new(None), pending: Default::default(), next: AtomicU64::new(1) }
+    }
+
+    /// Working folder and extra environment of the service (a version bundle).
+    pub fn in_dir(mut self, dir: PathBuf, env: Vec<(String, String)>) -> Self {
+        self.dir = Some(dir);
+        self.env = env;
+        self
     }
 
     fn spawn(&self) -> Result<Conn, String> {
         let mut cmd = Command::new(&self.program);
         cmd.args(&self.args).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
+        if let Some(dir) = &self.dir {
+            cmd.current_dir(dir);
+        }
+        cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
@@ -172,7 +343,9 @@ impl Bridge {
         let stdin = Arc::new(Mutex::new(child.stdin.take().unwrap()));
         let stdout = child.stdout.take().unwrap();
         let alive = Arc::new(AtomicBool::new(true));
-        let (pending, hooks, writer, flag) = (self.pending.clone(), self.hooks.clone(), stdin.clone(), alive.clone());
+        let stopping = Arc::new(AtomicBool::new(false));
+        let (pending, hooks, writer, flag, quiet) =
+            (self.pending.clone(), self.hooks.clone(), stdin.clone(), alive.clone(), stopping.clone());
         thread::spawn(move || {
             for line in BufReader::new(stdout).lines() {
                 let Ok(line) = line else { break };
@@ -183,9 +356,11 @@ impl Bridge {
             for (_, tx) in pending.lock().unwrap().drain() {
                 let _ = tx.send(Err("Служба SMP завершилась".into()));
             }
-            (hooks.exit)(-1, Some("Служба SMP завершилась во время сеанса".into()));
+            if !quiet.load(Ordering::SeqCst) {
+                (hooks.exit)(-1, Some("Служба SMP завершилась во время сеанса".into()));
+            }
         });
-        Ok(Conn { child, stdin, alive })
+        Ok(Conn { child, stdin, alive, stopping })
     }
 
     pub fn request(&self, mut msg: Value, timeout: Option<Duration>) -> Result<Value, String> {
@@ -196,6 +371,7 @@ impl Bridge {
             let mut conn = self.conn.lock().unwrap();
             if conn.as_ref().is_none_or(|c| !c.alive.load(Ordering::SeqCst)) {
                 if let Some(mut old) = conn.take() {
+                    old.stopping.store(true, Ordering::SeqCst);
                     let _ = old.child.kill();
                     let _ = old.child.wait();
                 }
@@ -219,6 +395,7 @@ impl Bridge {
 impl Drop for Bridge {
     fn drop(&mut self) {
         if let Some(mut c) = self.conn.lock().unwrap().take() {
+            c.stopping.store(true, Ordering::SeqCst);
             let _ = c.child.kill();
             let _ = c.child.wait();
         }
@@ -269,7 +446,7 @@ mod tests {
     fn catalog_is_canonical_and_tolerant() {
         let c = Catalog::from_value(&json!({
             "hosted": [
-                {"address": "10.0.0.1", "name": "  Vice   Beach  "},
+                {"address": "10.0.0.1", "name": "  Vice   Beach  ", "smp": "0.3.1"},
                 {"address": "10.0.0.1:7777", "name": "дубль"},
                 {"address": "не адрес", "name": "x"},
                 {"address": "10.0.0.2:8000", "name": "плохое\nимя"},
@@ -281,12 +458,145 @@ mod tests {
         assert_eq!(
             c.hosted,
             [
-                Listing { address: "10.0.0.1:7777".into(), name: "Vice Beach".into() },
-                Listing { address: "10.0.0.2:8000".into(), name: "10.0.0.2:8000".into() },
+                Listing { address: "10.0.0.1:7777".into(), name: "Vice Beach".into(), smp: Some("0.3".into()) },
+                Listing { address: "10.0.0.2:8000".into(), name: "10.0.0.2:8000".into(), smp: None },
             ]
         );
         assert!(c.banned("10.0.0.2:8000"));
+        assert_eq!(c.line("10.0.0.1:7777"), Line::parse("0.3"));
         assert!(Catalog::from_value(&json!({"hosted": []})).is_err());
+    }
+
+    /// A minimal HTTP server for the release index and archives: path -> body.
+    fn serve(files: HashMap<String, Vec<u8>>) -> String {
+        use std::io::Read;
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
+        thread::spawn(move || {
+            for stream in listener.incoming() {
+                let Ok(mut stream) = stream else { continue };
+                let mut head = Vec::new();
+                let mut byte = [0u8; 1];
+                while !head.ends_with(b"\r\n\r\n") && stream.read(&mut byte).unwrap_or(0) == 1 {
+                    head.push(byte[0]);
+                }
+                let line = String::from_utf8_lossy(&head).lines().next().unwrap_or("").to_owned();
+                let path = line.split(' ').nth(1).unwrap_or("/");
+                let reply = match files.get(path) {
+                    Some(body) => [format!("HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len()).into_bytes(), body.clone()].concat(),
+                    None => b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_vec(),
+                };
+                let _ = stream.write_all(&reply);
+            }
+        });
+        base
+    }
+
+    /// A version bundle whose service answers the protocol and reports its own version as the
+    /// error text of the `exited` event, so the test sees which version ran the game.
+    fn service_bundle(version: &str) -> Vec<u8> {
+        let host = r#"import json, sys
+version = json.load(open("smp-version.json"))["version"]
+for line in sys.stdin:
+    msg = json.loads(line)
+    if msg.get("op") == "listings":
+        reply = {"id": msg["id"], "ok": {"hosted": [{"address": "127.0.0.1:7777", "name": "t", "smp": "0.3"}], "bans": []}}
+    elif msg.get("op") == "launch":
+        reply = {"id": msg["id"], "ok": {"session": 1}}
+        print(json.dumps(reply), flush=True)
+        reply = {"event": "exited", "session": 1, "code": 0, "error": version}
+    else:
+        reply = {"id": msg.get("id"), "error": "unknown op"}
+    print(json.dumps(reply), flush=True)
+"#;
+        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".into());
+        let cmd = format!("@\"{python}\" -I \"%~dp0host.py\" %*\r\n");
+        let mut zip = crate::versions::tests::bundle(version, &[("host.py", host.as_bytes()), ("service.cmd", cmd.as_bytes())]);
+        // Point the manifest at service.cmd: rebuild the archive with that manifest.
+        let manifest = json!({"version": version, "service": ["service.cmd"]}).to_string();
+        zip = {
+            let mut out = std::io::Cursor::new(Vec::new());
+            let mut w = zip::ZipWriter::new(&mut out);
+            let mut r = zip::ZipArchive::new(std::io::Cursor::new(zip)).unwrap();
+            let opts = zip::write::SimpleFileOptions::default();
+            for i in 0..r.len() {
+                let mut f = r.by_index(i).unwrap();
+                let name = f.name().unwrap().to_string();
+                w.start_file(name.as_str(), opts).unwrap();
+                if name == crate::versions::MANIFEST {
+                    w.write_all(manifest.as_bytes()).unwrap();
+                } else {
+                    std::io::copy(&mut f, &mut w).unwrap();
+                }
+            }
+            w.finish().unwrap();
+            out.into_inner()
+        };
+        zip
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn versions_download_replace_and_launch() {
+        use crate::versions::tests::{release_for, sign, signing_key, temp_dir};
+        use crate::versions::{IndexFile, Source, Store};
+        let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".into());
+        if Command::new(&python).arg("--version").output().is_err() {
+            eprintln!("python не найден, тест пропущен");
+            return;
+        }
+        let root = temp_dir("backend");
+        let old = service_bundle("0.3.1");
+        let new = service_bundle("0.3.2");
+        // 0.3.1 is installed; the index no longer offers it (say, a vulnerability) but has 0.3.2.
+        Store::new(root.clone()).install(Version::parse("0.3.1").unwrap(), &release_for("0.3.1", &old, "https://x/"), &old[..], &mut |_, _| {}).unwrap();
+        let mut files = HashMap::new();
+        files.insert("/0.3.2.zip".to_string(), new.clone());
+        // The archive URL must be known before the index is signed: serve twice (archive first).
+        let archive_base = serve(files.clone());
+        let releases = vec![release_for("0.3.2", &new, &format!("{archive_base}/0.3.2.zip"))];
+        let json = serde_json::to_vec(&IndexFile { format: 1, releases }).unwrap();
+        files.insert("/releases.json".to_string(), json.clone());
+        files.insert("/releases.json.sig".to_string(), sign(&json).into_bytes());
+        files.insert("/bad.json".to_string(), json.clone());
+        files.insert("/bad.json.sig".to_string(), sign(b"other").into_bytes());
+        let base = serve(files);
+
+        let (tx, rx) = mpsc::channel();
+        let hooks = Hooks { ask: Arc::new(|_, _| None), exit: Arc::new(move |code, err| { let _ = tx.send((code, err)); }) };
+        let keys = vec![signing_key().verifying_key()];
+        let source = Source { url: format!("{base}/releases.json"), keys: keys.clone() };
+        let b = Backend::Versions(Versions::new(root.clone(), Some(source), hooks.clone()));
+        assert_eq!(b.installed(), ["0.3.1"]);
+        let catalog = b.listings().unwrap();
+        let line = catalog.line("127.0.0.1:7777");
+        assert_eq!(line, Line::parse("0.3"));
+        let steps = Mutex::new(Vec::new());
+        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", line, &|t| steps.lock().unwrap().push(t)).unwrap().unwrap();
+        assert!(notice.contains("Установлена SMP 0.3.2") && notice.contains("SMP 0.3.1"), "{notice}");
+        assert!(steps.lock().unwrap().iter().any(|s| s.ends_with("100%")), "{:?}", steps.lock().unwrap());
+        // The game ran on the new version's service; switching services did not end a game.
+        assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
+        assert_eq!(b.installed(), ["0.3.2"]);
+        // Same line again: installed and offered, no download.
+        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", line, &|_| {}).unwrap().unwrap();
+        assert_eq!(notice, "SMP 0.3.2");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
+        // A line the site does not have.
+        let err = b.launch("127.0.0.1", 7777, "Тони", None, "profile", Line::parse("0.4"), &|_| {}).unwrap_err();
+        assert!(err.contains("нет на сайте"), "{err}");
+        drop(b);
+
+        // A forged signature: nothing is downloaded, the installed version plays with a notice.
+        let forged = Source { url: format!("{base}/bad.json"), keys };
+        let b = Backend::Versions(Versions::new(root.clone(), Some(forged), hooks));
+        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", line, &|_| {}).unwrap().unwrap();
+        assert!(notice.starts_with("SMP 0.3.2 · ") && notice.contains("подписи"), "{notice}");
+        assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
+        let err = b.launch("127.0.0.1", 7777, "Тони", None, "profile", Line::parse("0.5"), &|_| {}).unwrap_err();
+        assert!(err.contains("скачать её не удалось"), "{err}");
+        drop(b);
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// Весь протокол через настоящий процесс: bridge/smp_bridge.py с макетом SMP.
@@ -311,7 +621,7 @@ mod tests {
         let b = Backend::Bridge(Bridge::new(python, vec!["-I".into(), script.into()], hooks));
         let catalog = b.listings().unwrap();
         assert_eq!(catalog.hosted[0].address, "127.0.0.1:7777");
-        b.launch("127.0.0.1", 7777, "Тони", None, "640x360").unwrap();
+        b.launch("127.0.0.1", 7777, "Тони", None, "640x360", None, &|_| {}).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), (0, None));
         let Backend::Bridge(bridge) = &b else { unreachable!() };
         let err = bridge.request(json!({"op": "launch", "host": "127.0.0.1", "port": 7777, "nickname": "бан"}), None);

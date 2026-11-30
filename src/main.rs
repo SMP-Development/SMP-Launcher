@@ -6,9 +6,10 @@
 mod address;
 mod backend;
 mod store;
+mod versions;
 
 use address::endpoint;
-use backend::{Backend, Bridge, Catalog, Hooks};
+use backend::{Backend, Bridge, Catalog, Hooks, Versions};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -19,6 +20,11 @@ use tauri::{AppHandle, Emitter, Manager, State};
 
 const NOTICE: &str = include_str!("../NOTICE-RU.md");
 const TLS_FILES: [&str; 3] = ["ca.pem", "cert.pem", "key.pem"];
+/// Ed25519 keys (64 hex characters, comma-separated) that sign the SMP release index, set at
+/// build time by the SMP owner. Without a key the launcher never downloads a version.
+const RELEASE_KEYS: Option<&str> = option_env!("SMP_RELEASE_KEYS");
+/// Release index on the SMP site, set at build time; `--releases` overrides it.
+const RELEASES_URL: Option<&str> = option_env!("SMP_RELEASES_URL");
 
 /// What SMP service threads need: a window for events, pending login forms, a session.
 #[derive(Default)]
@@ -34,6 +40,11 @@ struct Prompt {
     id: u64,
     name: String,
     enroll: bool,
+}
+
+#[derive(Serialize, Clone)]
+struct Progress {
+    text: String,
 }
 
 #[derive(Serialize, Clone)]
@@ -101,6 +112,8 @@ struct Init {
     resolutions: &'static [&'static str],
     demo: bool,
     version: &'static str,
+    /// Installed SMP versions, newest first.
+    smp: Vec<String>,
 }
 
 #[tauri::command]
@@ -115,6 +128,7 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
         resolutions: RESOLUTIONS,
         demo: state.demo,
         version: env!("CARGO_PKG_VERSION"),
+        smp: state.backend.installed(),
     })
 }
 
@@ -222,34 +236,55 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
         *game = Some(ep.address.clone());
     }
     let backend = state.backend.clone();
+    let line = state.catalog.lock().unwrap().as_ref().and_then(|c| c.line(&ep.address));
+    let shared = state.shared.clone();
+    let progress = move |text: String| {
+        if let Some(app) = shared.app.get() {
+            let _ = app.emit("smp-progress", Progress { text });
+        }
+    };
     let (host, port, nick) = (ep.host.clone(), ep.port, nickname.clone());
-    let launched = tauri::async_runtime::spawn_blocking(move || backend.launch(&host, port, &nick, credentials.as_deref(), &resolution))
-        .await
-        .map_err(|e| e.to_string())
-        .and_then(|r| r);
-    if let Err(e) = launched {
-        state.shared.game.lock().unwrap().take();
-        return Err(e);
+    let launched = tauri::async_runtime::spawn_blocking(move || {
+        backend.launch(&host, port, &nick, credentials.as_deref(), &resolution, line, &progress)
+    })
+    .await
+    .map_err(|e| e.to_string())
+    .and_then(|r| r);
+    match launched {
+        Err(e) => {
+            state.shared.game.lock().unwrap().take();
+            Err(e)
+        }
+        Ok(Some(notice)) => Ok(Some(format!("Подключение к {} · {notice}", ep.address))),
+        Ok(None) => Ok(Some(format!("Подключение к {}…", ep.address))),
     }
-    Ok(Some(format!("Подключение к {}…", ep.address)))
 }
 
 struct Options {
     host: Option<(String, Vec<String>)>,
+    versions: Option<PathBuf>,
+    releases: Option<String>,
+    keys: Vec<String>,
     database: Option<PathBuf>,
 }
 
-const USAGE: &str = "smp-launcher [--database ПУТЬ] [--host ПРОГРАММА [АРГУМЕНТЫ…]]
+const USAGE: &str = "smp-launcher [--database ПУТЬ] [--versions ПАПКА [--releases URL] [--release-key HEX]…]
+             [--host ПРОГРАММА [АРГУМЕНТЫ…]]
 
-Без --host открывается макет: серверы-образцы, без сети и игры.
---host запускает службу SMP; всё после него — её команда.";
+Без --host и --versions открывается макет: серверы-образцы, без сети и игры.
+--versions: папка установленных версий SMP; нужная серверу версия скачивается
+  из подписанного каталога --releases (releases.json и releases.json.sig).
+--host запускает одну службу SMP; всё после него — её команда.";
 
 fn options() -> Result<Options, String> {
     let mut args = std::env::args().skip(1);
-    let mut opts = Options { host: None, database: None };
+    let mut opts = Options { host: None, versions: None, releases: None, keys: Vec::new(), database: None };
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--database" => opts.database = Some(args.next().ok_or(USAGE)?.into()),
+            "--versions" => opts.versions = Some(args.next().ok_or(USAGE)?.into()),
+            "--releases" => opts.releases = Some(args.next().ok_or(USAGE)?),
+            "--release-key" => opts.keys.push(args.next().ok_or(USAGE)?),
             "--host" => {
                 let program = args.next().ok_or(USAGE)?;
                 opts.host = Some((program, args.collect()));
@@ -267,10 +302,21 @@ fn main() {
         std::process::exit(2)
     });
     let shared = Arc::new(Shared::default());
-    let demo = opts.host.is_none();
-    let backend = match opts.host {
-        Some((program, args)) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
-        None => Backend::Demo(shared.hooks()),
+    let demo = opts.host.is_none() && opts.versions.is_none();
+    let backend = match (opts.host, opts.versions) {
+        (Some((program, args)), _) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
+        (None, Some(root)) => {
+            let keys = RELEASE_KEYS.unwrap_or("").split(',').map(str::to_owned).chain(opts.keys).filter(|k| !k.trim().is_empty());
+            let keys = keys.map(|k| versions::key(&k).ok_or(format!("Неверный ключ подписи версий SMP: {k}"))).collect::<Result<Vec<_>, _>>();
+            let keys = keys.unwrap_or_else(|e| {
+                rfd::MessageDialog::new().set_title("SMP Launcher").set_description(&e).show();
+                std::process::exit(2)
+            });
+            let url = opts.releases.or(RELEASES_URL.map(str::to_owned)).filter(|u| !u.is_empty());
+            let source = url.map(|url| versions::Source { url, keys });
+            Backend::Versions(Versions::new(root, source, shared.hooks()))
+        }
+        (None, None) => Backend::Demo(shared.hooks()),
     };
     // The mock does not touch the real database if no path is specified.
     let store = match (&opts.database, demo) {

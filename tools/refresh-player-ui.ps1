@@ -1,11 +1,16 @@
-# Rebuilds dist\SMP.exe with the HTML panels of the gamemode (server-ui\ in the player bundle).
+# Rebuilds dist\SMP.exe: the HTML panels of the gamemode (server-ui\ in the bundle) and,
+# optionally, the launcher, the SMP version manifest and the release index address.
 # Everything else in the bundle (game runtime, SHVI, adapter, service) is taken unchanged from the
 # current dist\SMP.exe, so this needs neither the closed SMP workspace nor a game build.
 #   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\Absolute-RP\ui]
+#       [-Launcher target\release\smp-launcher.exe] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
 param(
-    [string]$Ui = "",       # default: ..\Absolute-RP\ui next to this repository
-    [string]$Player = "",   # default: dist\SMP.exe
-    [string]$Out = ""       # default: overwrite -Player
+    [string]$Ui = "",          # default: ..\Absolute-RP\ui next to this repository
+    [string]$Player = "",      # default: dist\SMP.exe
+    [string]$Out = "",         # default: overwrite -Player
+    [string]$Launcher = "",    # a built smp-launcher.exe to put into the bundle
+    [string]$Version = "",     # writes smp-version.json (service python/SMP-Host.exe catalog)
+    [string]$ReleasesUrl = ""  # writes releases-url.txt: where the launcher looks for SMP versions
 )
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 has no $PSScriptRoot in parameter defaults.
@@ -15,6 +20,9 @@ if (-not $Player) { $Player = Join-Path $repo "dist\SMP.exe" }
 if (-not $Out) { $Out = $Player }
 $Ui = (Resolve-Path $Ui).Path
 $Player = (Resolve-Path $Player).Path
+if ($Launcher) { $Launcher = (Resolve-Path $Launcher).Path }
+if ($Version -and $Version -notmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { throw "Version must be major.minor.patch: $Version" }
+if ($ReleasesUrl -and $ReleasesUrl -notmatch '^https://') { throw "The release index must be an https:// address." }
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { throw "C# compiler of .NET Framework 4 not found: $csc" }
 
@@ -31,6 +39,12 @@ try {
 
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $zip = [IO.Compression.ZipFile]::Open($zipPath, [IO.Compression.ZipArchiveMode]::Update)
+    function Set-Entry([string]$name, [string]$text) {
+        $existing = $zip.GetEntry($name)
+        if ($existing) { $existing.Delete() }
+        $writer = New-Object IO.StreamWriter(($zip.CreateEntry($name)).Open(), (New-Object Text.UTF8Encoding($false)))
+        try { $writer.Write($text) } finally { $writer.Dispose() }
+    }
     try {
         $old = @($zip.Entries | Where-Object { $_.FullName -like "server-ui/*" })
         foreach ($entry in $old) { $entry.Delete() }
@@ -41,8 +55,21 @@ try {
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
             $added++
         }
+        Write-Host "server-ui: replaced $($old.Count) files with $added from $Ui"
+        if ($Launcher) {
+            $zip.GetEntry("smp-launcher.exe").Delete()
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Launcher, "smp-launcher.exe", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            Write-Host "smp-launcher.exe: $Launcher"
+        }
+        if ($Version) {
+            Set-Entry "smp-version.json" ('{"version":"' + $Version + '","service":["python/SMP-Host.exe","catalog"]}')
+            Write-Host "smp-version.json: SMP $Version"
+        }
+        if ($ReleasesUrl) {
+            Set-Entry "releases-url.txt" $ReleasesUrl
+            Write-Host "releases-url.txt: $ReleasesUrl"
+        }
     } finally { $zip.Dispose() }
-    Write-Host "server-ui: replaced $($old.Count) files with $added from $Ui"
 
     # Same launcher source; the assembly name stays SMP-Client as in the published player.
     $exe = Join-Path $work "SMP-Client.exe"
