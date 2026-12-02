@@ -97,6 +97,11 @@ class Bridge:
             op = message["op"]
             if op == "hello":
                 result = {"protocol": PROTOCOL}
+            elif op == "probe":
+                port=message.get("port")
+                if type(port) is not int or not 1<=port<=65535 or not isinstance(message.get("host"),str):
+                    raise ValueError("Invalid server address")
+                result=self.backend.probe(message["host"],port)
             elif op == "listings":
                 result = self.backend.listings()
             elif op == "launch":

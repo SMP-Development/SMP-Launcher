@@ -204,7 +204,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
     if !valid_nickname(&nickname) {
         return Err("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.".into());
     }
-    if state.catalog.lock().unwrap().as_ref().is_none_or(|c| c.banned(&ep.address)) {
+    if state.catalog.lock().unwrap().as_ref().map_or(!ep.ip.is_loopback(), |c| c.banned(&ep.address)) {
         return Err("Сервер заблокирован или каталог недоступен.".into());
     }
     if state.shared.game.lock().unwrap().is_some() {

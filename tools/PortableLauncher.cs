@@ -73,6 +73,7 @@ internal static class PortableLauncher
 
     private static void Extract(ZipArchive zip, string staging)
     {
+        staging = Path.GetFullPath(staging);
         Directory.CreateDirectory(staging);
         foreach (var entry in zip.Entries) {
             if (entry.FullName.EndsWith("/")) continue;
@@ -103,17 +104,29 @@ internal static class PortableLauncher
                 return final;
             }
             string staging = Path.Combine(versions, ".staging-" + Guid.NewGuid().ToString("N"));
+            string previous = null;
             try {
                 Extract(zip, staging);
                 if (manifest == null) File.WriteAllText(Path.Combine(staging, Manifest), LegacyManifest);
                 File.WriteAllText(Path.Combine(staging, ".bundle-id"), id);
                 if (Directory.Exists(final)) {
-                    // A running game keeps the old copy busy: then the next start replaces it.
-                    try { Directory.Delete(final, true); }
+                    string hold = staging + ".previous";
+                    // A busy version must remain intact if Windows refuses to move it.
+                    try { Directory.Move(final, hold); }
                     catch (IOException) { return final; }
                     catch (UnauthorizedAccessException) { return final; }
+                    previous = hold;
                 }
-                Directory.Move(staging, final);
+                try { Directory.Move(staging, final); }
+                catch {
+                    if (previous != null && !Directory.Exists(final)) Directory.Move(previous, final);
+                    throw;
+                }
+                if (previous != null) {
+                    try { Directory.Delete(previous, true); }
+                    catch (IOException) { }
+                    catch (UnauthorizedAccessException) { }
+                }
             } finally {
                 if (Directory.Exists(staging)) Directory.Delete(staging, true);
             }

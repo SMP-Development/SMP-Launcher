@@ -29,6 +29,9 @@ function rows() {
 }
 
 function access(address) {
+  if (!state.catalog && (/^127(?:\.\d{1,3}){3}:\d+$/.test(address) || /^\[::1\]:\d+$/.test(address))) {
+    return { text: "Локальный сервер", cls: "ok", sign: "LOCAL" };
+  }
   if (!state.catalog) return { text: "Нет каталога", cls: "unknown", sign: "NO LIST" };
   if (state.catalog.bans.includes(address)) return { text: "Бан SMP", cls: "banned", sign: "BANNED" };
   return { text: "Разрешён", cls: "ok", sign: "OPEN" };
