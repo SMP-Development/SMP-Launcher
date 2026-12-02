@@ -380,7 +380,7 @@ function browserMock() {
       new Promise((ok) =>
         setTimeout(() => ok({
           hosted: [
-            { address: "127.0.0.1:7777", name: "Absolute RP · макет", smp: "0.3" },
+            { address: "127.0.0.1:7777", name: "Leonida RP · макет", smp: "0.3" },
             { address: "127.0.0.1:7778", name: "Тестовый сервер · макет", smp: "0.4" },
             { address: "127.0.0.1:7779", name: "Закрытый сервер · макет" },
           ],

@@ -105,7 +105,7 @@ impl Backend {
                 thread::sleep(Duration::from_millis(250));
                 Catalog::from_value(&json!({
                     "hosted": [
-                        {"address": "127.0.0.1:7777", "name": "Absolute RP · макет"},
+                        {"address": "127.0.0.1:7777", "name": "Leonida RP · макет"},
                         {"address": "127.0.0.1:7778", "name": "Тестовый сервер · макет"},
                         {"address": "127.0.0.1:7779", "name": "Закрытый сервер · макет"},
                     ],

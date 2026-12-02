@@ -24,7 +24,7 @@ class DemoProcess:
 class DemoBackend:
     def listings(self):
         return {"hosted": [
-            {"address": "127.0.0.1:7777", "name": "Absolute RP · demo service"},
+            {"address": "127.0.0.1:7777", "name": "Leonida RP · demo service"},
             {"address": "127.0.0.1:7778", "name": "Test server · demo service"},
         ], "bans": []}
 

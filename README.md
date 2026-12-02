@@ -1,15 +1,21 @@
 # SMP Launcher
 
+Absolute RP is now **Leonida RP**, at `SMP-Development/Leonida-RP`. Keep its checkout
+folder named `absolute-rp` to preserve the game mode's save namespace. To include
+the new HUD logo and menu in an existing Windows bundle, run
+`powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 -Ui <path>\absolute-rp\ui`.
+This changes bundled resources only; rebuild the launcher separately for its demo labels.
+
 Send the player `dist/SMP.exe`. On Windows x64, choose a nickname and a server, click Connect, then select the GTA VI installation folder containing `game_scarlett_master.exe` (Xbox 1.0.2.1). SMP remembers the folder. The EXE includes the compatible CoolFox runtime, ScriptHook VI with ocean-clock support, the multiplayer adapter and the free-roam checkpoint. When needed, it installs WebView2 using Microsoft's online installer.
 
-For Absolute RP, no invitation is required. After the game starts, the server shows a web registration or login form for the chosen nickname. A password is required on every login. The gamemode determines the account, character creation, and access policy. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
+For Leonida RP, no invitation is required. After the game starts, the server shows a web registration or login form for the chosen nickname. A password is required on every login. The gamemode determines the account, character creation, and access policy. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
 
 SMP starts the game with a separate multiplayer save directory. It seeds its own slot on every connection. Story progress and autosaves stay in the player's single-player profile. On the first launch, the game may show the Rockstar terms.
 
-The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. When only the gamemode panels changed, `toolsefresh-player-ui.ps1` rebuilds `dist/SMP.exe` with `../Absolute-RP/ui` as its `server-ui` and keeps the rest of the bundle unchanged (needs only the .NET Framework 4 compiler that ships with Windows). The commands below launch the development UI.
+The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. When only the gamemode panels changed, `toolsefresh-player-ui.ps1` rebuilds `dist/SMP.exe` with `../absolute-rp/ui` as its `server-ui` and keeps the rest of the bundle unchanged (needs only the .NET Framework 4 compiler that ships with Windows). The commands below launch the development UI.
 
 SMP server browser in Rust ([Tauri 2](https://tauri.app)) styled after the site
-Absolute RP: night on Ocean Drive, pink neon, turquoise, sunset over Vice City.
+Leonida RP: night on Ocean Drive, pink neon, turquoise, sunset over Vice City.
 The window is HTML/CSS/JS from `ui/` without CDN or npm; everything else is a single `.exe`.
 
 ![SMP Launcher with the mock service](docs/screenshot.png)

@@ -2,10 +2,10 @@
 # optionally, the launcher, the SMP version manifest and the release index address.
 # Everything else in the bundle (game runtime, SHVI, adapter, service) is taken unchanged from the
 # current dist\SMP.exe, so this needs neither the closed SMP workspace nor a game build.
-#   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\Absolute-RP\ui]
+#   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\absolute-rp\ui]
 #       [-Launcher target\release\smp-launcher.exe] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
 param(
-    [string]$Ui = "",          # default: ..\Absolute-RP\ui next to this repository
+    [string]$Ui = "",          # default: ..\absolute-rp\ui next to this repository
     [string]$Player = "",      # default: dist\SMP.exe
     [string]$Out = "",         # default: overwrite -Player
     [string]$Launcher = "",    # a built smp-launcher.exe to put into the bundle
@@ -15,7 +15,7 @@ param(
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 has no $PSScriptRoot in parameter defaults.
 $repo = (Resolve-Path (Join-Path $PSScriptRoot "..")).Path
-if (-not $Ui) { $Ui = Join-Path $repo "..\Absolute-RP\ui" }
+if (-not $Ui) { $Ui = Join-Path $repo "..\absolute-rp\ui" }
 if (-not $Player) { $Player = Join-Path $repo "dist\SMP.exe" }
 if (-not $Out) { $Out = $Player }
 $Ui = (Resolve-Path $Ui).Path
