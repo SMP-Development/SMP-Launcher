@@ -204,8 +204,10 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
     if !valid_nickname(&nickname) {
         return Err("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.".into());
     }
-    if state.catalog.lock().unwrap().as_ref().map_or(!ep.ip.is_loopback(), |c| c.banned(&ep.address)) {
-        return Err("Сервер заблокирован или каталог недоступен.".into());
+    match state.catalog.lock().unwrap().as_ref() {
+        Some(catalog) if catalog.banned(&ep.address) => return Err("Этот сервер заблокирован в каталоге SMP.".into()),
+        None if !ep.ip.is_loopback() => return Err("Каталог SMP недоступен, действующей копии нет. Можно подключиться к локальному серверу.".into()),
+        _ => {}
     }
     if state.shared.game.lock().unwrap().is_some() {
         return Err("Игра уже запущена.".into());

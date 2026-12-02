@@ -5,6 +5,7 @@
 //!   smp-release add     releases.json ARCHIVE.zip URL      add or replace that version in the index
 //!   smp-release remove  releases.json VERSION              take a version out (for example a vulnerability)
 //!   smp-release sign    releases.json SEED                 write releases.json.sig
+//!   smp-release verify  releases.json PUBLIC_KEY_HEX       verify the signed publication
 //!   smp-release key     SEED                               print the public key to build into the launcher
 //!
 //! SEED is a file with 64 hex characters (32 random bytes), for example from
@@ -114,6 +115,18 @@ fn sign(index_path: &str, seed_path: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn verify(index_path: &str, public_key: &str) -> Result<(), String> {
+    let json = fs::read(index_path).map_err(|e| e.to_string())?;
+    let signature = fs::read_to_string(format!("{index_path}.sig")).map_err(|e| e.to_string())?;
+    let key = versions::key(public_key).ok_or("invalid Ed25519 public key")?;
+    let verified = versions::Index::verify(&json, &signature, &[key])?;
+    let file: IndexFile = serde_json::from_slice(&json).map_err(|e| e.to_string())?;
+    if verified.releases.len() != file.releases.len() {
+        return Err("duplicate or invalid release in signed index".into());
+    }
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -122,10 +135,11 @@ fn main() {
         ["add", index, archive, url] => add(index, archive, url),
         ["remove", index, version] => remove(index, version),
         ["sign", index, seed_path] => sign(index, seed_path),
+        ["verify", index, public_key] => verify(index, public_key),
         ["key", seed_path] => seed(seed_path).map(|k| {
             let _ = writeln!(io::stdout(), "{}", hex(k.verifying_key().as_bytes()));
         }),
-        _ => Err("usage: smp-release pack FOLDER OUT.zip | add releases.json ARCHIVE URL | remove releases.json VERSION | sign releases.json SEED | key SEED".into()),
+        _ => Err("usage: smp-release pack FOLDER OUT.zip | add releases.json ARCHIVE URL | remove releases.json VERSION | sign releases.json SEED | verify releases.json PUBLIC_KEY_HEX | key SEED".into()),
     };
     if let Err(e) = result {
         eprintln!("smp-release: {e}");
