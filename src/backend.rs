@@ -25,7 +25,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(10);
 pub struct Listing {
     pub address: String,
     pub name: String,
-    /// SMP line `major.minor` the server requires, when the catalog says so.
+    /// Full version or compatibility line announced by the server catalog.
     pub smp: Option<String>,
 }
 
@@ -66,7 +66,11 @@ impl Catalog {
                 .map(|n| n.split_whitespace().collect::<Vec<_>>().join(" "))
                 .filter(|n| !n.is_empty() && n.chars().count() <= MAX_NAME)
                 .unwrap_or_else(|| ep.address.clone());
-            let smp = entry.get("smp").and_then(Value::as_str).and_then(Line::parse).map(|l| l.to_string());
+            let smp = entry.get("smp").and_then(Value::as_str).and_then(|text| {
+                let text = text.trim();
+                Version::parse(text).map(|v| v.to_string())
+                    .or_else(|| Line::parse(text).map(|line| line.to_string()))
+            });
             if seen.insert(ep.address.clone()) {
                 hosted.push(Listing { address: ep.address, name, smp });
             }
@@ -458,7 +462,7 @@ mod tests {
         assert_eq!(
             c.hosted,
             [
-                Listing { address: "10.0.0.1:7777".into(), name: "Vice Beach".into(), smp: Some("0.3".into()) },
+                Listing { address: "10.0.0.1:7777".into(), name: "Vice Beach".into(), smp: Some("0.3.1".into()) },
                 Listing { address: "10.0.0.2:8000".into(), name: "10.0.0.2:8000".into(), smp: None },
             ]
         );
