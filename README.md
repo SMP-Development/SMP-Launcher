@@ -8,7 +8,7 @@ This changes bundled resources only; rebuild the launcher separately for its dem
 
 Send the player `dist/SMP.exe`. On Windows x64, choose a nickname and a server, click Connect, then select the GTA VI installation folder containing `game_scarlett_master.exe` (Xbox 1.0.2.1). SMP remembers the folder. The EXE includes the compatible CoolFox runtime, ScriptHook VI with ocean-clock support, the multiplayer adapter and the free-roam checkpoint. When needed, it installs WebView2 using Microsoft's online installer.
 
-For Leonida RP, no invitation is required. After the game starts, the server shows a web registration or login form for the chosen nickname. A password is required on every login. The gamemode determines the account, character creation, and access policy. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
+Choose Leonida RP in Hosted. The launcher checks the server version, starts the game and waits for the map to load locally. Only then does the game request a slot. Leonida RP shows its web registration or login form for the chosen nickname. The gamemode controls accounts, character creation and access. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
 
 SMP starts the game with a separate multiplayer save directory. It seeds its own slot on every connection. Story progress and autosaves stay in the player's single-player profile. On the first launch, the game may show the Rockstar terms.
 
