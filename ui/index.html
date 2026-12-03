@@ -8,6 +8,11 @@
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
+  <svg class="icon-library" aria-hidden="true" focusable="false" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="icon-install" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+    <symbol id="icon-update" viewBox="0 0 24 24"><path d="M20 5v6h-6M4 19v-6h6"/><path d="M5 8a8 8 0 0 1 13-3l2 3M4 16l2 3a8 8 0 0 0 13-3"/></symbol>
+    <symbol id="icon-remove" viewBox="0 0 24 24"><path d="M3 6h18M9 6V3h6v3m-9 0 1 15h10l1-15M10 10v7m4-7v7"/></symbol>
+  </svg>
   <header class="bar">
     <div class="brand">
       <img src="logo.svg" alt="" width="34" height="34">
@@ -56,9 +61,42 @@
 
   <footer class="foot">
     <span id="version"></span>
+    <button class="linklike" id="show-versions" type="button">Версии SMP</button>
     <span class="keys">↑↓ — выбор · Enter — подключиться · Del — убрать из избранного · Ctrl ± — масштаб</span>
     <button class="linklike" id="show-notice" type="button">Права на программный код</button>
   </footer>
+
+  <dialog id="versions-dialog" aria-labelledby="versions-title">
+    <h2 id="versions-title">Версии SMP</h2>
+    <p class="lede">Сервер выбирает ветку SMP. Например, для ветки 0.6 подходит любой патч 0.6.x.</p>
+    <h3>Установлены на компьютере</h3>
+    <ul class="version-list" id="installed-versions"></ul>
+    <p id="no-versions" hidden>Версий пока нет.</p>
+    <h3>Добавить версию</h3>
+    <p class="lede" id="version-source"></p>
+    <div class="version-actions" id="version-download" hidden>
+      <select aria-label="Доступная версия SMP" id="available-versions"></select>
+      <button class="ghost icon-button" id="install-version" type="button" aria-label="Установить выбранную версию" title="Установить выбранную версию"><svg aria-hidden="true"><use href="#icon-install"/></svg></button>
+    </div>
+    <button class="ghost" id="restore-version" type="button" hidden></button>
+    <p class="status" id="versions-status" role="status" aria-live="polite"></p>
+    <div class="dialog-actions">
+      <button class="ghost icon-button" id="refresh-versions" type="button" title="Проверить обновления" aria-label="Проверить обновления"><svg aria-hidden="true"><use href="#icon-update"/></svg></button>
+      <button class="btn" id="close-versions" type="button">Закрыть</button>
+    </div>
+  </dialog>
+
+  <dialog id="remove-version-dialog" aria-labelledby="remove-version-title">
+    <form method="dialog">
+      <h2 id="remove-version-title"></h2>
+      <p class="lede">Файлы этой версии будут удалены с компьютера.</p>
+      <p id="remove-version-note" class="lede"></p>
+      <div class="dialog-actions">
+        <button class="ghost" value="cancel" autofocus>Отмена</button>
+        <button class="btn" value="remove">Удалить</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog id="add-dialog" aria-labelledby="add-title">
     <form method="dialog" id="add-form">

@@ -162,7 +162,8 @@ input::placeholder { color: #6f6491; }
 .servers li:hover { background: var(--row); }
 .servers li[aria-selected="true"] { background: var(--dusk); border-left-color: var(--neon); }
 .servers .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.servers .addr { font: 400 .98rem/1.5 var(--sign); color: var(--pool); white-space: nowrap; }
+.servers .addr { font: 400 .98rem/1.5 var(--sign); color: var(--pool); overflow-wrap: anywhere; }
+.servers .addr small { display: block; font-size: .85rem; color: var(--sand-dim); }
 .servers .state { font: 600 .9rem/1.5 var(--sign); color: var(--sand-dim); }
 .servers .state.banned { color: var(--neon); }
 .servers .state.unknown { color: var(--muted); }
@@ -201,6 +202,18 @@ input[type="radio"] { accent-color: var(--neon); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .dialog-actions .btn { min-width: 0; padding: 11px 20px; }
 #notice-dialog { width: min(620px, 92vw); }
+#versions-dialog { width: min(570px, 92vw); max-height: 85vh; overflow-y: auto; }
+#versions-dialog h3 { margin: 20px 0 7px; color: var(--pool); font: 600 1rem var(--sign); }
+.version-list { list-style: none; padding: 0; margin: 0; }
+.version-list li, .version-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.version-list li { padding: 9px 0; border-bottom: 1px solid var(--rule); }
+.version-list span { margin-right: auto; }
+.version-actions select { padding: 6px 8px; font: inherit; background: var(--night); color: var(--sand); border: 1px solid var(--rule); }
+#versions-dialog .status { min-height: 1.4em; }
+#restore-version { margin-top: 8px; }
+.icon-library { position: absolute; width: 0; height: 0; overflow: hidden; }
+.icon-button { min-width: 34px; min-height: 34px; padding: 6px; display: inline-flex; align-items: center; justify-content: center; }
+.icon-button svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.65; stroke-linecap: round; stroke-linejoin: round; }
 .notice { max-height: 55vh; overflow: auto; color: var(--sand-dim); white-space: pre-wrap; user-select: text; font-size: .92rem; }
 
 /* ---------- Narrow window ---------- */

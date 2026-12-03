@@ -9,7 +9,7 @@ mod store;
 mod versions;
 
 use address::endpoint;
-use backend::{Backend, Bridge, Catalog, Hooks, Versions};
+use backend::{Backend, Bridge, Catalog, Hooks, VersionAction, VersionInventory, Versions};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -32,7 +32,28 @@ struct Shared {
     app: OnceLock<AppHandle>,
     prompts: Mutex<HashMap<u64, mpsc::Sender<Option<(String, u8)>>>>,
     next_prompt: AtomicU64,
-    game: Mutex<Option<String>>,
+    activity: Mutex<Activity>,
+}
+
+#[derive(Default, Clone, Copy, PartialEq, Eq)]
+enum Activity { #[default] Idle, Game, ChangingVersions }
+
+impl Shared {
+    fn begin(&self, next: Activity) -> Result<(), String> {
+        let mut current = self.activity.lock().unwrap();
+        match *current {
+            Activity::Game => Err("Дождитесь завершения игры.".into()),
+            Activity::ChangingVersions => Err("Дождитесь завершения операции с версиями SMP.".into()),
+            Activity::Idle => { *current = next; Ok(()) }
+        }
+    }
+
+    fn finish(&self, activity: Activity) -> bool {
+        let mut current = self.activity.lock().unwrap();
+        if *current != activity { return false; }
+        *current = Activity::Idle;
+        true
+    }
 }
 
 #[derive(Serialize, Clone)]
@@ -80,7 +101,7 @@ impl Shared {
                 rx.recv().ok().flatten()
             }),
             exit: Arc::new(move |code, error| {
-                if exit.game.lock().unwrap().take().is_none() {
+                if !exit.finish(Activity::Game) {
                     return; // service restarted without an active session
                 }
                 let message = match (code, error) {
@@ -140,6 +161,29 @@ async fn listings(state: State<'_, Launcher>) -> Result<Catalog, String> {
         .map_err(|e| e.to_string())?;
     *state.catalog.lock().unwrap() = result.as_ref().ok().cloned();
     result
+}
+
+#[tauri::command]
+async fn version_inventory(state: State<'_, Launcher>) -> Result<VersionInventory, String> {
+    let backend = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || Ok(backend.versions()?.inventory()))
+        .await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+async fn change_version(state: State<'_, Launcher>, action: VersionAction, version: String) -> Result<String, String> {
+    state.shared.begin(Activity::ChangingVersions)?;
+    let backend = state.backend.clone();
+    let shared = state.shared.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || {
+        backend.versions()?.change(action, &version, &|text| {
+            if let Some(app) = shared.app.get() {
+                let _ = app.emit("version-progress", Progress { text });
+            }
+        })
+    }).await;
+    state.shared.finish(Activity::ChangingVersions);
+    result.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]
@@ -209,9 +253,6 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
         None if !ep.ip.is_loopback() => return Err("Каталог SMP недоступен, действующей копии нет. Можно подключиться к локальному серверу.".into()),
         _ => {}
     }
-    if state.shared.game.lock().unwrap().is_some() {
-        return Err("Игра уже запущена.".into());
-    }
     let public = std::env::var("SMP_PUBLIC_ENDPOINT").as_deref() == Ok(ep.address.as_str());
     let credentials = if public || ep.ip.is_loopback() {
         None
@@ -230,13 +271,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
         store.save("resolution", &selected)?;
         selected
     };
-    {
-        let mut game = state.shared.game.lock().unwrap();
-        if game.is_some() {
-            return Err("Игра уже запущена.".into());
-        }
-        *game = Some(ep.address.clone());
-    }
+    state.shared.begin(Activity::Game)?;
     let backend = state.backend.clone();
     let line = state.catalog.lock().unwrap().as_ref().and_then(|c| c.line(&ep.address));
     let shared = state.shared.clone();
@@ -254,7 +289,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
     .and_then(|r| r);
     match launched {
         Err(e) => {
-            state.shared.game.lock().unwrap().take();
+            state.shared.finish(Activity::Game);
             Err(e)
         }
         Ok(Some(notice)) => Ok(Some(format!("Подключение к {} · {notice}", ep.address))),
@@ -305,6 +340,26 @@ fn main() {
     });
     let shared = Arc::new(Shared::default());
     let demo = opts.host.is_none() && opts.versions.is_none();
+    // The portable EXE holds the same lock for its child's lifetime.
+    let portable_store = std::env::var_os("SMP_BUNDLE_ROOT").map(PathBuf::from);
+    let _store_lock = opts.versions.as_ref()
+        .filter(|root| opts.host.is_none() && portable_store.as_ref() != Some(*root))
+        .map(|root| {
+            std::fs::create_dir_all(root)?;
+            let mut options = std::fs::OpenOptions::new();
+            #[cfg(windows)]
+            {
+                use std::os::windows::fs::OpenOptionsExt;
+                options.share_mode(0);
+            }
+            let lock = options.read(true).write(true).create(true).open(root.with_added_extension("launcher-lock"))?;
+            lock.try_lock().map_err(std::io::Error::from)?;
+            Ok::<_, std::io::Error>(lock)
+        }).transpose().unwrap_or_else(|e| {
+            rfd::MessageDialog::new().set_title("SMP Launcher")
+                .set_description(format!("Не удалось открыть хранилище версий. Закройте другие окна SMP и повторите. {e}")).show();
+            std::process::exit(1)
+        });
     let backend = match (opts.host, opts.versions) {
         (Some((program, args)), _) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
         (None, Some(root)) => {
@@ -316,7 +371,14 @@ fn main() {
             });
             let url = opts.releases.or(RELEASES_URL.map(str::to_owned)).filter(|u| !u.is_empty());
             let source = url.map(|url| versions::Source { url, keys });
-            Backend::Versions(Versions::new(root, source, shared.hooks()))
+            let bundled = portable_store.as_ref() == Some(&root);
+            let mut versions = Versions::new(root, source, shared.hooks());
+            if bundled {
+                if let (Ok(v), Ok(id)) = (std::env::var("SMP_BUNDLE_VERSION"), std::env::var("SMP_BUNDLE_ID")) {
+                    versions = versions.with_bundle(&v, id);
+                }
+            }
+            Backend::Versions(versions)
         }
         (None, None) => Backend::Demo(shared.hooks()),
     };
@@ -350,7 +412,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             init, listings, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, notice,
-            answer_credentials, connect
+            answer_credentials, connect, version_inventory, change_version
         ])
         .run(tauri::generate_context!())
         .expect("не удалось открыть окно SMP Launcher");
@@ -358,7 +420,21 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::valid_nickname;
+    use super::{valid_nickname, Activity, Shared};
+
+    #[test]
+    fn version_changes_are_exclusive_with_game_sessions() {
+        let shared = Shared::default();
+        shared.begin(Activity::Game).unwrap();
+        assert!(shared.begin(Activity::ChangingVersions).is_err());
+        assert!(shared.finish(Activity::Game));
+        shared.begin(Activity::ChangingVersions).unwrap();
+        assert!(!shared.finish(Activity::Game));
+        assert!(shared.begin(Activity::Game).is_err());
+        assert!(shared.begin(Activity::ChangingVersions).is_err());
+        assert!(shared.finish(Activity::ChangingVersions));
+        shared.begin(Activity::Game).unwrap();
+    }
 
     #[test]
     fn nicknames() {

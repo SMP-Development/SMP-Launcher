@@ -5,8 +5,8 @@
 //! brings its own service, and the launcher starts the one the server needs (see versions.rs).
 
 use crate::address::endpoint;
-use crate::versions::{plan, Line, Plan, Source, Store, Version};
-use serde::Serialize;
+use crate::versions::{plan, Index, Line, Plan, Source, Store, Version};
+use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
 use std::io::{BufRead, BufReader, Write};
@@ -117,7 +117,10 @@ impl Backend {
                 }))
             }
             Backend::Bridge(b) => Catalog::from_value(&b.request(json!({"op": "listings"}), Some(LISTINGS_TIMEOUT))?),
-            Backend::Versions(v) => Catalog::from_value(&v.current()?.request(json!({"op": "listings"}), Some(LISTINGS_TIMEOUT))?),
+            Backend::Versions(v) => {
+                let _guard = v.installing.lock().unwrap();
+                Catalog::from_value(&v.current()?.request(json!({"op": "listings"}), Some(LISTINGS_TIMEOUT))?)
+            }
         }
     }
 
@@ -126,6 +129,14 @@ impl Backend {
         match self {
             Backend::Versions(v) => v.store.installed().iter().map(Version::to_string).collect(),
             _ => Vec::new(),
+        }
+    }
+
+    pub fn versions(&self) -> Result<&Versions, String> {
+        match self {
+            Backend::Versions(v) => Ok(v),
+            Backend::Demo(_) => Err("В макете версии SMP не устанавливаются.".into()),
+            Backend::Bridge(_) => Err("Лаунчер запущен с внешней службой SMP. Папка версий не задана.".into()),
         }
     }
 
@@ -186,16 +197,120 @@ fn launch_on(b: &Bridge, host: &str, port: u16, nickname: &str, credentials: Opt
 pub struct Versions {
     store: Store,
     source: Option<Source>,
+    bundle: Option<(Version, String)>,
     hooks: Hooks,
     active: Mutex<Option<(Version, Arc<Bridge>)>>,
     installing: Mutex<()>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VersionAction { Install, Update, Remove, Restore }
+
+#[derive(Serialize)]
+pub struct InstalledVersion {
+    version: String,
+    update: Option<String>,
+}
+
+#[derive(Serialize)]
+pub struct VersionInventory {
+    installed: Vec<InstalledVersion>,
+    available: Vec<String>,
+    catalog_error: Option<String>,
+    bundled: Option<String>,
 }
 
 impl Versions {
     pub fn new(root: PathBuf, source: Option<Source>, hooks: Hooks) -> Self {
         let store = Store::new(root);
         store.cleanup();
-        Versions { store, source, hooks, active: Mutex::new(None), installing: Mutex::new(()) }
+        Versions { store, source, bundle: None, hooks, active: Mutex::new(None), installing: Mutex::new(()) }
+    }
+
+    pub fn with_bundle(mut self, version: &str, id: String) -> Self {
+        if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+            self.bundle = Version::parse(version).map(|v| (v, id));
+        }
+        self
+    }
+
+    fn source(&self) -> Result<&Source, String> {
+        self.source.as_ref().ok_or_else(|| "Онлайн-каталог версий SMP не настроен.".to_owned())
+    }
+
+    pub fn inventory(&self) -> VersionInventory {
+        let index = self.source().and_then(Source::index);
+        let installed = self.store.installed();
+        let bundled = self.bundle.as_ref()
+            .filter(|(v, id)| !installed.contains(v) && self.store.omitted_bundle(id))
+            .map(|(v, _)| v.to_string());
+        let available = index.as_ref().ok().into_iter().flat_map(|i| &i.releases)
+            .filter(|(v, _)| !installed.contains(v)).map(|(v, _)| v.to_string()).collect();
+        let installed = installed.into_iter().map(|v| InstalledVersion {
+            version: v.to_string(),
+            update: index.as_ref().ok().and_then(|i| i.newest(v.line(), Some(v))).map(|next| next.to_string()),
+        }).collect();
+        VersionInventory { installed, available, catalog_error: index.err(), bundled }
+    }
+
+    fn install_release(&self, source: &Source, index: &Index, v: Version, progress: &dyn Fn(String)) -> Result<(), String> {
+        let entry = index.get(v).ok_or_else(|| format!("SMP {v} отсутствует в подписанном каталоге."))?;
+        progress(format!("Загрузка SMP {v}…"));
+        let body = source.download(entry)?;
+        let mut last = u64::MAX;
+        self.store.install(v, entry, body, &mut |done, total| {
+            let percent = done * 100 / total.max(1);
+            if percent != last {
+                last = percent;
+                progress(format!("Загрузка SMP {v}… {percent}%"));
+            }
+        })
+    }
+
+    fn remove(&self, v: Version) -> Result<String, String> {
+        let mut active = self.active.lock().unwrap();
+        if active.as_ref().is_some_and(|(version, _)| *version == v) {
+            *active = None;
+        }
+        drop(active);
+        match self.store.remove(v)? {
+            true => Ok(format!("SMP {v} удалена")),
+            false => Ok(format!("SMP {v} будет удалена при следующем запуске")),
+        }
+    }
+
+    pub fn change(&self, action: VersionAction, version: &str, progress: &dyn Fn(String)) -> Result<String, String> {
+        let _guard = self.installing.lock().unwrap();
+        let v = Version::parse(version).ok_or("Некорректная версия SMP.")?;
+        let installed = self.store.installed();
+        if matches!(action, VersionAction::Remove | VersionAction::Update) && !installed.contains(&v) {
+            return Err(format!("SMP {v} не установлена."));
+        }
+        match action {
+            VersionAction::Restore => {
+                let (_, id) = self.bundle.as_ref().filter(|(bundled, _)| *bundled == v)
+                    .ok_or("Этой версии нет в комплекте SMP.exe.")?;
+                self.store.restore_bundle_on_restart(id)?;
+                Ok(format!("Закройте лаунчер и снова откройте SMP.exe, чтобы установить SMP {v} из комплекта."))
+            }
+            VersionAction::Remove => self.remove(v),
+            VersionAction::Install if installed.contains(&v) => Ok(format!("SMP {v} уже установлена.")),
+            VersionAction::Install | VersionAction::Update => {
+                let source = self.source()?;
+                let index = source.index()?;
+                if matches!(action, VersionAction::Update) {
+                    let next = index.newest(v.line(), Some(v)).ok_or_else(|| format!("Для SMP {v} нет более новой версии в ветке {}.", v.line()))?;
+                    if !installed.contains(&next) {
+                        self.install_release(source, &index, next, progress)?;
+                    }
+                    Ok(format!("Установлена SMP {next}. {}", self.remove(v).unwrap_or_else(|e| e)))
+                } else {
+                    self.install_release(source, &index, v, progress)?;
+                    Ok(format!("Установлена SMP {v}."))
+                }
+            }
+        }
     }
 
     /// The service of version `v`; switching versions stops the previous service.
@@ -259,30 +374,10 @@ impl Versions {
             Plan::Install { release, replace } => {
                 let source = self.source.as_ref().expect("an install plan needs an index");
                 let index = index.and_then(Result::ok).expect("an install plan needs an index");
-                let entry = index.get(release).expect("the plan picks an indexed release");
-                progress(format!("Загрузка SMP {release}…"));
-                let body = source.download(entry)?;
-                let mut last = u64::MAX;
-                self.store.install(release, entry, body, &mut |done, total| {
-                    let percent = done * 100 / total.max(1);
-                    if percent != last {
-                        last = percent;
-                        progress(format!("Загрузка SMP {release}… {percent}%"));
-                    }
-                })?;
+                self.install_release(source, &index, release, progress)?;
                 let mut notice = format!("Установлена SMP {release}");
                 if let Some(old) = replace {
-                    // The replaced version may run the catalog service: stop it before deleting.
-                    let mut active = self.active.lock().unwrap();
-                    if active.as_ref().is_some_and(|(v, _)| *v == old) {
-                        *active = None;
-                    }
-                    drop(active);
-                    match self.store.remove(old) {
-                        Ok(true) => notice += &format!(", SMP {old} удалена"),
-                        Ok(false) => notice += &format!(", SMP {old} будет удалена при следующем запуске"),
-                        Err(e) => notice += &format!(". {e}"),
-                    }
+                    notice += &format!(", {}", self.remove(old).unwrap_or_else(|e| e));
                 }
                 (release, notice + ".")
             }
@@ -494,6 +589,60 @@ mod tests {
             }
         });
         base
+    }
+
+    #[test]
+    fn manual_install_update_and_offline_removal() {
+        use crate::versions::tests::{bundle, release_for, sign, signing_key, temp_dir};
+        use crate::versions::IndexFile;
+        let root = temp_dir("manual");
+        let hooks = Hooks { ask: Arc::new(|_, _| None), exit: Arc::new(|_, _| ()) };
+        let releases = [("0.6.1", bundle("0.6.1", &[])), ("0.6.2", bundle("0.6.2", &[])), ("0.7.0", bundle("0.7.0", &[]))];
+        let files = releases.iter().map(|(v, data)| (format!("/{v}.zip"), data.clone())).collect();
+        let archives = serve(files);
+        let mut entries: Vec<_> = releases.iter().map(|(v, data)| release_for(v, data, &format!("{archives}/{v}.zip"))).collect();
+        entries.push(release_for("0.7.1", b"wrong bytes", &format!("{archives}/0.7.0.zip")));
+        let json = serde_json::to_vec(&IndexFile { format: 1, releases: entries }).unwrap();
+        let index = serve(HashMap::from([
+            ("/index".into(), json.clone()), ("/index.sig".into(), sign(&json).into_bytes()),
+            ("/forged".into(), json), ("/forged.sig".into(), sign(b"other").into_bytes()),
+        ]));
+        let source = |name| Some(Source { url: format!("{index}/{name}"), keys: vec![signing_key().verifying_key()] });
+        let versions = Versions::new(root.clone(), source("index"), hooks.clone());
+        assert!(versions.inventory().installed.is_empty());
+        assert_eq!(versions.inventory().available, ["0.7.1", "0.7.0", "0.6.2", "0.6.1"]);
+        let steps = Mutex::new(Vec::new());
+        let progress = |t| steps.lock().unwrap().push(t);
+        versions.change(VersionAction::Install, "0.6.1", &progress).unwrap();
+        versions.change(VersionAction::Install, "0.7.0", &progress).unwrap();
+        assert!(steps.lock().unwrap().iter().any(|s| s.ends_with("100%")));
+        assert_eq!(versions.inventory().installed[1].update.as_deref(), Some("0.6.2"));
+        versions.change(VersionAction::Update, "0.6.1", &progress).unwrap();
+        assert!(!root.join("0.6.1").exists());
+        assert!(root.join("0.6.2").is_dir() && root.join("0.7.0").is_dir());
+        assert!(versions.change(VersionAction::Update, "0.7.0", &progress).is_err());
+        assert!(root.join("0.7.0").is_dir() && !root.join("0.7.1").exists());
+        assert!(versions.change(VersionAction::Update, "0.6.2", &progress).is_err());
+        assert!(versions.change(VersionAction::Install, "../0.6.2", &progress).is_err());
+        assert!(versions.change(VersionAction::Install, "0.8.0", &progress).is_err());
+        let forged = Versions::new(root.clone(), source("forged"), hooks.clone());
+        assert!(forged.inventory().catalog_error.unwrap().contains("подписи"));
+        assert!(forged.change(VersionAction::Install, "0.6.1", &progress).is_err());
+        assert!(!root.join("0.6.1").exists());
+        let id = "0123456789abcdef";
+        std::fs::write(root.join("0.6.2/.bundle-id"), id).unwrap();
+        let offline = Versions::new(root.clone(), None, hooks).with_bundle("0.6.2", id.into());
+        assert!(offline.inventory().catalog_error.unwrap().contains("не настроен"));
+        assert_eq!(offline.inventory().installed.len(), 2);
+        assert!(offline.change(VersionAction::Install, "0.6.1", &progress).is_err());
+        offline.change(VersionAction::Remove, "0.6.2", &progress).unwrap();
+        assert_eq!(offline.inventory().bundled.as_deref(), Some("0.6.2"));
+        assert!(offline.change(VersionAction::Restore, "0.8.0", &progress).is_err());
+        offline.change(VersionAction::Restore, "0.6.2", &progress).unwrap();
+        assert!(!root.join(format!(".omit-bundle-{id}")).exists());
+        offline.change(VersionAction::Remove, "0.7.0", &progress).unwrap();
+        assert!(offline.inventory().installed.is_empty());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     /// A version bundle whose service answers the protocol and reports its own version as the

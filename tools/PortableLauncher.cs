@@ -88,19 +88,24 @@ internal static class PortableLauncher
     }
 
     // Unpacks the bundled version unless this very build is already there. Returns its folder.
-    private static string InstallBundle(Assembly app, string versions, out string releasesUrl)
+    private static string InstallBundle(Assembly app, string versions, bool force, out string version, out string releasesUrl, out string endpoint)
     {
         string id = BundleId(app);
         using (Stream resource = app.GetManifestResourceStream("client.zip"))
         using (var zip = new ZipArchive(resource, ZipArchiveMode.Read)) {
             string manifest = ReadEntry(zip, Manifest);
-            string version = manifest == null ? LegacyVersion : VersionOf(manifest);
+            version = manifest == null ? LegacyVersion : VersionOf(manifest);
             releasesUrl = (ReadEntry(zip, "releases-url.txt") ?? "").Trim();
+            endpoint = (ReadEntry(zip, "server-address.txt") ?? "").Trim();
             Directory.CreateDirectory(versions);
             string final = Path.Combine(versions, version);
+            string omit = Path.Combine(versions, ".omit-bundle-" + id);
+            string pending = Path.Combine(versions, ".remove-" + version);
+            if (!force && File.Exists(omit)) return null;
             string marker = Path.Combine(final, ".bundle-id");
-            if (File.Exists(marker) && File.ReadAllText(marker).Trim() == id) {
+            if (!File.Exists(pending) && File.Exists(marker) && File.ReadAllText(marker).Trim() == id) {
                 RestoreStartupFiles(app, final);
+                File.Delete(omit);
                 return final;
             }
             string staging = Path.Combine(versions, ".staging-" + Guid.NewGuid().ToString("N"));
@@ -113,8 +118,8 @@ internal static class PortableLauncher
                     string hold = staging + ".previous";
                     // A busy version must remain intact if Windows refuses to move it.
                     try { Directory.Move(final, hold); }
-                    catch (IOException) { return final; }
-                    catch (UnauthorizedAccessException) { return final; }
+                    catch (IOException) { if (File.Exists(pending) || File.Exists(omit)) throw; return final; }
+                    catch (UnauthorizedAccessException) { if (File.Exists(pending) || File.Exists(omit)) throw; return final; }
                     previous = hold;
                 }
                 try { Directory.Move(staging, final); }
@@ -122,6 +127,8 @@ internal static class PortableLauncher
                     if (previous != null && !Directory.Exists(final)) Directory.Move(previous, final);
                     throw;
                 }
+                File.Delete(pending);
+                File.Delete(omit);
                 if (previous != null) {
                     try { Directory.Delete(previous, true); }
                     catch (IOException) { }
@@ -135,7 +142,7 @@ internal static class PortableLauncher
     }
 
     // The launcher runs from its own folder, not from a version that may be deleted.
-    private static string InstallLauncher(Assembly app, string bundle, string data)
+    private static string InstallLauncher(Assembly app, string data)
     {
         string dir = Path.Combine(data, "launcher", BundleId(app));
         string exe = Path.Combine(dir, "smp-launcher.exe");
@@ -143,9 +150,14 @@ internal static class PortableLauncher
             string staging = dir + ".staging";
             if (Directory.Exists(staging)) Directory.Delete(staging, true);
             Directory.CreateDirectory(staging);
-            foreach (string name in new [] { "smp-launcher.exe", "WebView2Loader.dll" }) {
-                string from = Path.Combine(bundle, name);
-                if (File.Exists(from)) File.Copy(from, Path.Combine(staging, name));
+            using (Stream resource = app.GetManifestResourceStream("client.zip"))
+            using (var zip = new ZipArchive(resource, ZipArchiveMode.Read)) {
+                foreach (string name in new [] { "smp-launcher.exe", "WebView2Loader.dll" }) {
+                    var entry = zip.GetEntry(name);
+                    if (entry == null) continue;
+                    using (Stream input = entry.Open())
+                    using (Stream output = File.Create(Path.Combine(staging, name))) input.CopyTo(output);
+                }
             }
             try { Directory.Move(staging, dir); }
             catch (IOException) { if (!File.Exists(exe)) throw; }
@@ -175,15 +187,27 @@ internal static class PortableLauncher
     private static int Main(string[] args)
     {
         bool extractOnly = args.Length == 1 && args[0] == "--extract-only";
+        FileStream session = null;
         try {
             Assembly app = Assembly.GetExecutingAssembly();
             string data = Path.Combine(Environment.GetEnvironmentVariable("LOCALAPPDATA"), "SMP");
-            string releasesUrl;
-            string bundle = InstallBundle(app, Path.Combine(data, "versions"), out releasesUrl);
-            string launcher = InstallLauncher(app, bundle, data);
+            string versions = Path.Combine(data, "versions");
+            Directory.CreateDirectory(versions);
+            try { session = new FileStream(versions + ".launcher-lock", FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException e) { throw new IOException("Не удалось открыть хранилище версий. Закройте другие окна SMP и повторите.", e); }
+            string version, releasesUrl, endpoint;
+            string bundle = InstallBundle(app, versions, extractOnly, out version, out releasesUrl, out endpoint);
+            string launcher = InstallLauncher(app, data);
             if (extractOnly) return 0;
             if (!HasWebView()) {
-                using (Process install = Process.Start(Path.Combine(bundle, "MicrosoftEdgeWebview2Setup.exe"), "/silent /install")) {
+                string setup = Path.Combine(bundle ?? Path.GetDirectoryName(launcher), "MicrosoftEdgeWebview2Setup.exe");
+                if (bundle == null) {
+                    using (Stream resource = app.GetManifestResourceStream("client.zip"))
+                    using (var zip = new ZipArchive(resource, ZipArchiveMode.Read))
+                    using (Stream input = zip.GetEntry("MicrosoftEdgeWebview2Setup.exe").Open())
+                    using (Stream output = File.Create(setup)) input.CopyTo(output);
+                }
+                using (Process install = Process.Start(setup, "/silent /install")) {
                     install.WaitForExit();
                     if (!HasWebView()) throw new IOException("Не удалось установить WebView2. Код " + install.ExitCode);
                 }
@@ -197,8 +221,12 @@ internal static class PortableLauncher
             if (String.IsNullOrWhiteSpace(start.EnvironmentVariables["SMP_NICKNAME"]))
                 start.EnvironmentVariables["SMP_NICKNAME"] = "Player_" + Guid.NewGuid().ToString("N").Substring(0, 10);
             // The catalog check runs before any version is chosen, so it uses the bundled endpoint.
-            string endpoint = Path.Combine(bundle, "server-address.txt");
-            if (File.Exists(endpoint)) start.EnvironmentVariables["SMP_PUBLIC_ENDPOINT"] = File.ReadAllText(endpoint).Trim();
+            if (bundle != null && File.Exists(Path.Combine(bundle, "server-address.txt")))
+                endpoint = File.ReadAllText(Path.Combine(bundle, "server-address.txt")).Trim();
+            if (endpoint.Length > 0) start.EnvironmentVariables["SMP_PUBLIC_ENDPOINT"] = endpoint;
+            start.EnvironmentVariables["SMP_BUNDLE_ID"] = BundleId(app);
+            start.EnvironmentVariables["SMP_BUNDLE_VERSION"] = version;
+            start.EnvironmentVariables["SMP_BUNDLE_ROOT"] = versions;
             using (Process window = Process.Start(start)) {
                 window.WaitForExit();
                 return window.ExitCode;
@@ -210,6 +238,6 @@ internal static class PortableLauncher
             }
             MessageBox.Show(error.Message, "SMP Launcher", MessageBoxButtons.OK, MessageBoxIcon.Error);
             return 1;
-        }
+        } finally { if (session != null) session.Dispose(); }
     }
 }

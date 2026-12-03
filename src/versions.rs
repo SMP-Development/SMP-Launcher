@@ -170,7 +170,7 @@ impl Index {
         self.releases.iter().find(|(x, _)| *x == v).map(|(_, r)| r)
     }
 
-    fn newest(&self, line: Line, above: Option<Version>) -> Option<Version> {
+    pub fn newest(&self, line: Line, above: Option<Version>) -> Option<Version> {
         self.releases.iter().map(|(v, _)| *v).filter(|v| line.holds(*v) && above.is_none_or(|a| *v > a)).max()
     }
 }
@@ -237,6 +237,19 @@ impl Store {
         self.root.join(v.to_string())
     }
 
+    pub fn restore_bundle_on_restart(&self, id: &str) -> Result<(), String> {
+        let marker = self.root.join(format!(".omit-bundle-{id}"));
+        match fs::remove_file(marker) {
+            Ok(()) => Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+            Err(e) => Err(format!("Не удалось запланировать восстановление: {e}")),
+        }
+    }
+
+    pub fn omitted_bundle(&self, id: &str) -> bool {
+        self.root.join(format!(".omit-bundle-{id}")).is_file()
+    }
+
     fn manifest(dir: &Path) -> Option<Manifest> {
         serde_json::from_slice(&fs::read(dir.join(MANIFEST)).ok()?).ok()
     }
@@ -260,7 +273,10 @@ impl Store {
     }
 
     pub fn service(&self, v: Version) -> Result<Service, String> {
-        let dir = self.dir(v);
+        Self::service_in(self.dir(v), v)
+    }
+
+    fn service_in(dir: PathBuf, v: Version) -> Result<Service, String> {
         let broken = || format!("Версия SMP {v} установлена не полностью.");
         let m = Self::manifest(&dir).ok_or_else(broken)?;
         if Version::parse(&m.version) != Some(v) {
@@ -274,6 +290,9 @@ impl Store {
     /// Streams the archive to disk while hashing it, checks size and SHA-256 against the signed
     /// index entry, unpacks it next to the other versions and only then makes it visible.
     pub fn install(&self, v: Version, release: &Release, mut archive: impl Read, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+        if self.marker(v).exists() {
+            return Err(format!("SMP {v} ожидает удаления. Перезапустите лаунчер и повторите установку."));
+        }
         fs::create_dir_all(&self.root).map_err(|e| format!("Нет доступа к папке версий SMP: {e}"))?;
         let zip_path = self.root.join(format!(".download-{v}.zip"));
         let staging = self.root.join(format!(".staging-{v}"));
@@ -306,12 +325,13 @@ impl Store {
             if Version::parse(&m.version) != Some(v) {
                 return Err(format!("Архив SMP {v} содержит версию {}.", m.version));
             }
+            Self::service_in(staging.clone(), v)?;
             let target = self.dir(v);
             if target.exists() {
                 fs::remove_dir_all(&target).map_err(|e| format!("Старая копия SMP {v} занята: {e}"))?;
             }
             fs::rename(&staging, &target).map_err(|e| format!("Не удалось установить SMP {v}: {e}"))?;
-            self.service(v).map(drop)
+            Ok(())
         })();
         let _ = fs::remove_file(&zip_path);
         let _ = fs::remove_dir_all(&staging);
@@ -326,6 +346,14 @@ impl Store {
     /// retries; if the folder is still busy, the version is marked: it no longer counts as
     /// installed and `cleanup` deletes it on the next start. `Ok(false)` means "marked".
     pub fn remove(&self, v: Version) -> Result<bool, String> {
+        // The portable EXE should not reinstall a bundle the player removed or updated.
+        if let Ok(id) = fs::read_to_string(self.dir(v).join(".bundle-id")) {
+            let id = id.trim();
+            if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
+                fs::write(self.root.join(format!(".omit-bundle-{id}")), b"")
+                    .map_err(|e| format!("Не удалось сохранить выбор версии: {e}"))?;
+            }
+        }
         for attempt in 0..10 {
             match fs::remove_dir_all(self.dir(v)) {
                 Ok(()) => return Ok(true),
@@ -396,6 +424,9 @@ fn fetch(url: &str, limit: u64) -> Result<Vec<u8>, String> {
 
 impl Source {
     pub fn index(&self) -> Result<Index, String> {
+        if self.keys.is_empty() {
+            return Err("В лаунчер не встроен ключ подписи версий SMP: загрузка версий отключена.".into());
+        }
         if !allowed_url(&self.url) {
             return Err("Адрес каталога версий SMP должен начинаться с https://.".into());
         }

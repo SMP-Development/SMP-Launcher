@@ -149,6 +149,13 @@ their code, and players can play on old and new servers.
   newest newer patch of the same line and delete the removed one. There is no newer patch: play
   the installed one anyway, with a warning. Nothing of the line is installed: download its newest
   patch. If the site cannot be reached, the installed version plays.
+- Open **Версии SMP** in the footer to see installed versions, add a release from the signed
+  catalog, update a patch within its compatibility line, or remove a version. An update installs
+  and validates its replacement before deleting the old patch. The manager allows changes while
+  the game is closed. Without a configured or reachable release catalog, players can still see
+  and remove installed versions. Removing the version supplied with the portable EXE is
+  remembered for that build. Use **Вернуть SMP … из комплекта при перезапуске** and reopen the
+  same EXE to reinstall it offline. Running the EXE with `--extract-only` also restores its bundle.
 - **The SMP site** publishes `releases.json` and its signature `releases.json.sig`:
 
   ```json

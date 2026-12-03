@@ -15,6 +15,10 @@ const state = {
   playing: false,
   prompts: [],
   prompt: null,
+  launcherVersion: "",
+  versions: null,
+  versionBusy: false,
+  removingVersion: null,
 };
 
 // ---------- Data ----------
@@ -90,10 +94,15 @@ function render() {
       li.dataset.address = r.address;
       li.setAttribute("aria-selected", String(r.address === state.selected[state.tab]));
       li.setAttribute("aria-label", `${r.name}, ${r.address}${line(r)}, ${a.text}`);
-      for (const [cls, text] of [["name", r.name], ["addr", r.address + line(r)], ["state " + a.cls, a.text]]) {
+      for (const [cls, text] of [["name", r.name], ["addr", r.address], ["state " + a.cls, a.text]]) {
         const span = document.createElement("span");
         span.className = cls;
         span.textContent = text;
+        if (cls === "addr" && r.smp) {
+          const version = document.createElement("small");
+          version.textContent = "SMP " + r.smp;
+          span.append(version);
+        }
         li.append(span);
       }
       return li;
@@ -140,7 +149,128 @@ function render() {
   $("connect").disabled = state.playing || !sel;
   $("resolution").disabled = state.playing;
   $("connect").textContent = state.playing ? "В игре…" : "Подключиться";
+  if ($("versions-dialog").open) renderVersions();
 }
+
+function versionStatus(text, error = false) {
+  $("versions-status").textContent = text;
+  $("versions-status").classList.toggle("error", error);
+}
+
+function renderVersions() {
+  const data = state.versions;
+  const blocked = state.versionBusy || state.playing;
+  $("refresh-versions").disabled = state.versionBusy;
+  $("close-versions").disabled = state.versionBusy === "change";
+  const installed = data?.installed || [];
+  $("no-versions").hidden = !data || installed.length > 0;
+  $("installed-versions").replaceChildren(...installed.map(({ version, update }) => {
+    const row = document.createElement("li");
+    const label = document.createElement("span");
+    label.textContent = "SMP " + version;
+    row.append(label);
+    const addButton = (icon, text, handler) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "ghost icon-button";
+      button.title = text;
+      button.setAttribute("aria-label", text);
+      const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+      const use = document.createElementNS(svg.namespaceURI, "use");
+      use.setAttribute("href", "#icon-" + icon);
+      svg.setAttribute("aria-hidden", "true");
+      svg.append(use);
+      button.append(svg);
+      button.disabled = blocked;
+      button.addEventListener("click", handler);
+      row.append(button);
+    };
+    if (update) addButton("update", "Обновить SMP " + version + " до " + update, () => changeVersion("update", version));
+    addButton("remove", "Удалить SMP " + version, () => {
+      state.removingVersion = version;
+      $("remove-version-title").textContent = "Удалить SMP " + version + "?";
+      $("remove-version-note").textContent = installed.length === 1
+        ? "Это последняя установленная версия. Чтобы снова играть, понадобится установить SMP." : "";
+      $("remove-version-dialog").returnValue = "";
+      $("remove-version-dialog").showModal();
+    });
+    return row;
+  }));
+  const available = data?.available || [];
+  const select = $("available-versions");
+  const previous = select.value;
+  select.replaceChildren(...available.map(v => new Option("SMP " + v, v)));
+  if (available.includes(previous)) select.value = previous;
+  select.disabled = blocked;
+  $("version-download").hidden = !available.length;
+  $("install-version").disabled = blocked;
+  $("version-source").textContent = data?.catalog_error || (data && !available.length
+    ? "В каталоге нет дополнительных версий." : "");
+  const bundle = data?.bundled;
+  $("restore-version").hidden = !bundle;
+  $("restore-version").disabled = blocked;
+  $("restore-version").textContent = bundle ? "Вернуть SMP " + bundle + " из комплекта при перезапуске" : "";
+}
+
+function setVersionFooter(installed) {
+  $("version").textContent = "SMP Launcher " + state.launcherVersion + (installed.length ? " · SMP " + installed.join(", ") : "");
+}
+
+async function loadVersions() {
+  state.versions = await invoke("version_inventory");
+  setVersionFooter(state.versions.installed.map(v => v.version));
+}
+
+async function refreshVersions() {
+  if (state.versionBusy) return;
+  state.versionBusy = "refresh";
+  versionStatus("Проверка каталога версий…");
+  renderVersions();
+  try {
+    await loadVersions();
+    versionStatus(state.playing ? "Изменить версии можно после завершения игры." : "");
+  } catch (e) {
+    state.versions = null;
+    versionStatus(message(e), true);
+  } finally {
+    state.versionBusy = false;
+    renderVersions();
+  }
+}
+
+async function changeVersion(action, version) {
+  if (state.playing || state.versionBusy || !version) return;
+  state.versionBusy = "change";
+  versionStatus(action === "remove" ? "Удаление SMP " + version + "…" : "Подготовка SMP " + version + "…");
+  renderVersions();
+  try {
+    const result = await invoke("change_version", { action, version });
+    versionStatus(result);
+    await loadVersions();
+    refresh(true);
+  } catch (e) {
+    versionStatus(message(e), true);
+    // The catalog or local files may have changed since the dialog opened.
+    try { await loadVersions(); } catch { state.versions = null; }
+  } finally {
+    state.versionBusy = false;
+    renderVersions();
+  }
+}
+
+$("show-versions").addEventListener("click", () => {
+  $("versions-dialog").showModal();
+  refreshVersions();
+});
+$("refresh-versions").addEventListener("click", refreshVersions);
+$("install-version").addEventListener("click", () => changeVersion("install", $("available-versions").value));
+$("restore-version").addEventListener("click", () => changeVersion("restore", state.versions?.bundled));
+$("close-versions").addEventListener("click", () => $("versions-dialog").close());
+$("versions-dialog").addEventListener("cancel", e => { if (state.versionBusy === "change") e.preventDefault(); });
+$("remove-version-dialog").addEventListener("close", () => {
+  if ($("remove-version-dialog").returnValue === "remove") changeVersion("remove", state.removingVersion);
+  state.removingVersion = null;
+});
 
 function select(address) {
   state.selected[state.tab] = address;
@@ -309,7 +439,8 @@ for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
 document.addEventListener("keydown", (e) => {
   if (e.key === "F5" || ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "r")) {
     e.preventDefault(); // refresh the catalog instead of reloading the page
-    refresh();
+    if ($("versions-dialog").open) refreshVersions();
+    else refresh();
   }
 });
 document.addEventListener("contextmenu", (e) => {
@@ -335,6 +466,7 @@ listen("credentials", (e) => {
 listen("smp-progress", (e) => {
   if (state.playing) setStatus(e.payload.text);
 });
+listen("version-progress", e => versionStatus(e.payload.text));
 listen("game-exited", (e) => {
   state.playing = false;
   setStatus(e.payload.message, e.payload.code !== 0);
@@ -355,7 +487,8 @@ listen("game-exited", (e) => {
     $("resolution").value = init.resolution;
     state.favorites = init.favorites;
     $("demo").hidden = !init.demo;
-    $("version").textContent = "SMP Launcher " + init.version + (init.smp && init.smp.length ? " · SMP " + init.smp.join(", ") : "");
+    state.launcherVersion = init.version;
+    setVersionFooter(init.smp || []);
   } catch (e) {
     setStatus(message(e), true);
   }
@@ -369,13 +502,25 @@ function browserMock() {
   const handlers = {};
   const emit = (name, payload) => (handlers[name] || []).forEach((h) => h({ payload }));
   let favorites = [];
+  let mockVersion = true;
+  let mockRestore = false;
   let prompt = 0;
   const pending = {};
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, version: "браузер", smp: ["0.3.1"],
+    init: () => ({ nickname: "", favorites, demo: true, version: "браузер", smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile" }),
     save_resolution: ({ resolution }) => localStorage.setItem("smp-resolution", resolution),
+    version_inventory: () => ({
+      installed: mockVersion ? [{ version: "0.3.1", update: null }] : [],
+      available: [], bundled: !mockVersion && !mockRestore ? "0.3.1" : null,
+      catalog_error: "В макете нет онлайн-каталога версий.",
+    }),
+    change_version: ({ action }) => {
+      if (action === "remove") { mockVersion = false; return "SMP 0.3.1 удалена из макета."; }
+      if (action === "restore") { mockRestore = true; return "При перезагрузке страницы SMP 0.3.1 вернётся в макет."; }
+      throw "В макете нет онлайн-каталога версий.";
+    },
     listings: () =>
       new Promise((ok) =>
         setTimeout(() => ok({

@@ -46,11 +46,22 @@ try {
         try { $writer.Write($text) } finally { $writer.Dispose() }
     }
     try {
+        $libraryRoot = (Join-Path $Ui '_images') + [IO.Path]::DirectorySeparatorChar
+        $streamed = @()
+        foreach ($manifest in Get-ChildItem -LiteralPath $Ui -Recurse -File -Filter 'panel.json') {
+            if ($manifest.FullName.StartsWith($libraryRoot,[StringComparison]::OrdinalIgnoreCase)) { continue }
+            $panel = Get-Content -Raw -Encoding utf8 -LiteralPath $manifest.FullName | ConvertFrom-Json
+            if ($panel.streamImages -is [bool] -and $panel.streamImages) {
+                $streamed += (Join-Path $manifest.DirectoryName 'img') + [IO.Path]::DirectorySeparatorChar
+            }
+        }
         $old = @($zip.Entries | Where-Object { $_.FullName -like "server-ui/*" })
         foreach ($entry in $old) { $entry.Delete() }
         $added = 0
         foreach ($f in Get-ChildItem $Ui -Recurse -File) {
+            if ($f.FullName.StartsWith($libraryRoot,[StringComparison]::OrdinalIgnoreCase)) { continue }
             if ($f.Extension -eq ".md") { continue }   # notes for developers, not panel files
+            if ($f.Extension -eq ".png" -and ($streamed | Where-Object { $f.FullName.StartsWith($_,[StringComparison]::OrdinalIgnoreCase) })) { continue }
             $name = "server-ui/" + $f.FullName.Substring($Ui.Length + 1).Replace("\", "/")
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
             $added++
