@@ -151,15 +151,16 @@ impl Backend {
         nickname: &str,
         credentials: Option<&str>,
         resolution: &str,
+        project: &str,
         line: Option<Line>,
         progress: &dyn Fn(String),
     ) -> Result<Option<String>, String> {
         match self {
             Backend::Versions(v) => {
                 let (bridge, notice) = v.prepare(host, port, line, progress)?;
-                launch_on(&bridge, host, port, nickname, credentials, resolution).map(|_| Some(notice))
+                launch_on(&bridge, host, port, nickname, credentials, resolution, project).map(|_| Some(notice))
             }
-            Backend::Bridge(b) => launch_on(b, host, port, nickname, credentials, resolution).map(|_| None),
+            Backend::Bridge(b) => launch_on(b, host, port, nickname, credentials, resolution, project).map(|_| None),
             Backend::Demo(_) => self.demo_launch(nickname).map(|_| None),
         }
     }
@@ -185,8 +186,11 @@ impl Backend {
     }
 }
 
-fn launch_on(b: &Bridge, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str) -> Result<(), String> {
+fn launch_on(b: &Bridge, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str, project: &str) -> Result<(), String> {
     let mut request = json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials});
+    if project == "hydra" {
+        request["op"] = json!("launch_hydra");
+    }
     if resolution != "profile" {
         request["resolution"] = json!(resolution);
     }
@@ -725,28 +729,28 @@ for line in sys.stdin:
         let line = catalog.line("127.0.0.1:7777");
         assert_eq!(line, Line::parse("0.3"));
         let steps = Mutex::new(Vec::new());
-        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", line, &|t| steps.lock().unwrap().push(t)).unwrap().unwrap();
+        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", line, &|t| steps.lock().unwrap().push(t)).unwrap().unwrap();
         assert!(notice.contains("Установлена SMP 0.3.2") && notice.contains("SMP 0.3.1"), "{notice}");
         assert!(steps.lock().unwrap().iter().any(|s| s.ends_with("100%")), "{:?}", steps.lock().unwrap());
         // The game ran on the new version's service; switching services did not end a game.
         assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
         assert_eq!(b.installed(), ["0.3.2"]);
         // Same line again: installed and offered, no download.
-        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", line, &|_| {}).unwrap().unwrap();
+        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", line, &|_| {}).unwrap().unwrap();
         assert_eq!(notice, "SMP 0.3.2");
         assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
         // A line the site does not have.
-        let err = b.launch("127.0.0.1", 7777, "Тони", None, "profile", Line::parse("0.4"), &|_| {}).unwrap_err();
+        let err = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", Line::parse("0.4"), &|_| {}).unwrap_err();
         assert!(err.contains("нет на сайте"), "{err}");
         drop(b);
 
         // A forged signature: nothing is downloaded, the installed version plays with a notice.
         let forged = Source { url: format!("{base}/bad.json"), keys };
         let b = Backend::Versions(Versions::new(root.clone(), Some(forged), hooks));
-        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", line, &|_| {}).unwrap().unwrap();
+        let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", line, &|_| {}).unwrap().unwrap();
         assert!(notice.starts_with("SMP 0.3.2 · ") && notice.contains("подписи"), "{notice}");
         assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
-        let err = b.launch("127.0.0.1", 7777, "Тони", None, "profile", Line::parse("0.5"), &|_| {}).unwrap_err();
+        let err = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", Line::parse("0.5"), &|_| {}).unwrap_err();
         assert!(err.contains("скачать её не удалось"), "{err}");
         drop(b);
         let _ = std::fs::remove_dir_all(&root);
@@ -774,7 +778,7 @@ for line in sys.stdin:
         let b = Backend::Bridge(Bridge::new(python, vec!["-I".into(), script.into()], hooks));
         let catalog = b.listings().unwrap();
         assert_eq!(catalog.hosted[0].address, "127.0.0.1:7777");
-        b.launch("127.0.0.1", 7777, "Тони", None, "640x360", None, &|_| {}).unwrap();
+        b.launch("127.0.0.1", 7777, "Тони", None, "640x360", "cool_fox", None, &|_| {}).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), (0, None));
         let Backend::Bridge(bridge) = &b else { unreachable!() };
         let err = bridge.request(json!({"op": "launch", "host": "127.0.0.1", "port": 7777, "nickname": "бан"}), None);

@@ -107,6 +107,13 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.out.take()["ok"]["session"], 1)
         self.assertEqual(calls, [(("h", 1, "n", None), "640x360")])
 
+    def test_hydra_and_resolution_reach_the_same_launch(self):
+        calls = []
+        self.backend.launch = lambda *args, **options: calls.append(options) or Process(0)
+        self.inp.put({"id": 27, "op": "launch_hydra", "host": "h", "port": 1, "nickname": "n", "resolution": "640x360"})
+        self.assertEqual(self.out.take()["ok"]["session"], 1)
+        self.assertEqual(calls, [{"project": "hydra", "resolution": "640x360"}])
+
     def test_unknown_resolution_cannot_launch(self):
         self.inp.put({"id": 26, "op": "launch", "host": "h", "port": 1, "nickname": "n", "resolution": "41x1"})
         self.assertIn("разрешение", self.out.take()["error"])

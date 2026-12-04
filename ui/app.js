@@ -147,6 +147,7 @@ function render() {
     sign.className = "vacancy-sign";
   }
   $("connect").disabled = state.playing || !sel;
+  $("project").disabled = state.playing;
   $("resolution").disabled = state.playing;
   $("connect").textContent = state.playing ? "В игре…" : "Подключиться";
   if ($("versions-dialog").open) renderVersions();
@@ -291,7 +292,7 @@ async function connect() {
   state.playing = true;
   render();
   try {
-    const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value, resolution: $("resolution").value });
+    const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value, resolution: $("resolution").value, project: $("project").value });
     if (result === null) {
       state.playing = false;
       setStatus("");
@@ -449,6 +450,7 @@ document.addEventListener("contextmenu", (e) => {
 $("connect").addEventListener("click", connect);
 $("favorite").addEventListener("click", toggleFavorite);
 $("refresh").addEventListener("click", () => refresh());
+$("project").addEventListener("change", () => invoke("save_project", { project: $("project").value }).catch(e => setStatus(message(e), true)));
 $("resolution").addEventListener("change", () => {
   invoke("save_resolution", { resolution: $("resolution").value }).catch(e => setStatus(message(e), true));
 });
@@ -485,6 +487,7 @@ listen("game-exited", (e) => {
       $("resolution").add(new Option(label, mode));
     }
     $("resolution").value = init.resolution;
+    $("project").value = init.project;
     state.favorites = init.favorites;
     $("demo").hidden = !init.demo;
     state.launcherVersion = init.version;

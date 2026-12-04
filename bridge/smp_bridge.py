@@ -104,19 +104,20 @@ class Bridge:
                 result=self.backend.probe(message["host"],port)
             elif op == "listings":
                 result = self.backend.listings()
-            elif op == "launch":
+            elif op in ("launch", "launch_hydra"):
                 port = message["port"]
                 if not isinstance(port, int) or isinstance(port, bool):
                     raise ValueError("Invalid port")
                 args = (str(message["host"]), port, str(message["nickname"]), message.get("credentials"))
                 resolution = message.get("resolution")
+                options = {"project": "hydra"} if op == "launch_hydra" else {}
                 if resolution is None:
-                    process = self.backend.launch(*args)
+                    process = self.backend.launch(*args, **options)
                 elif not isinstance(resolution, str) or resolution not in (
                         "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"):
                     raise ValueError("Недопустимое разрешение игры.")
                 else:
-                    process = self.backend.launch(*args, resolution=resolution)
+                    process = self.backend.launch(*args, resolution=resolution, **options)
                 session = next(self._sessions)
                 watch = (process, session)
                 result = {"session": session}

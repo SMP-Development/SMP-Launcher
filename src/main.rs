@@ -130,6 +130,7 @@ struct Init {
     nickname: String,
     favorites: Vec<Favorite>,
     resolution: String,
+    project: String,
     resolutions: &'static [&'static str],
     demo: bool,
     version: &'static str,
@@ -146,6 +147,7 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
             .unwrap_or_else(|| std::env::var("SMP_NICKNAME").unwrap_or_default()),
         favorites: store.favorites()?,
         resolution: store.setting("resolution").filter(|s| RESOLUTIONS.contains(&s.as_str())).unwrap_or_else(|| "profile".into()),
+        project: store.setting("project").filter(|p| valid_project(p)).unwrap_or_else(|| "cool_fox".into()),
         resolutions: RESOLUTIONS,
         demo: state.demo,
         version: env!("CARGO_PKG_VERSION"),
@@ -211,6 +213,16 @@ fn save_nickname(state: State<Launcher>, nickname: String) -> Result<(), String>
 
 const RESOLUTIONS: &[&str] = &["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"];
 
+fn valid_project(project: &str) -> bool {
+    matches!(project, "cool_fox" | "hydra")
+}
+
+#[tauri::command]
+fn save_project(state: State<Launcher>, project: String) -> Result<(), String> {
+    if !valid_project(&project) { return Err("Неизвестный загрузчик".into()); }
+    state.store.lock().unwrap().save("project", &project)
+}
+
 #[tauri::command]
 fn save_resolution(state: State<Launcher>, resolution: String) -> Result<(), String> {
     if !RESOLUTIONS.contains(&resolution.as_str()) {
@@ -242,7 +254,7 @@ fn has_tls(dir: &str) -> bool {
 
 /// `Ok(None)` — игрок отменил выбор папки приглашения, ничего не запущено.
 #[tauri::command]
-async fn connect(state: State<'_, Launcher>, address: String, nickname: String, resolution: Option<String>) -> Result<Option<String>, String> {
+async fn connect(state: State<'_, Launcher>, address: String, nickname: String, resolution: Option<String>, project: Option<String>) -> Result<Option<String>, String> {
     let ep = endpoint(&address)?;
     let nickname = nickname.trim().to_owned();
     if !valid_nickname(&nickname) {
@@ -261,6 +273,8 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
             state.store.lock().unwrap().setting(&format!("tls/{}", ep.address)).filter(|dir| has_tls(dir))
         })
     };
+    let project = project.or_else(|| state.store.lock().unwrap().setting("project")).unwrap_or_else(|| "cool_fox".into());
+    if !valid_project(&project) { return Err("Неизвестный проект запуска".into()); }
     let resolution = {
         let store = state.store.lock().unwrap();
         let selected = resolution.or_else(|| store.setting("resolution")).unwrap_or_else(|| "profile".into());
@@ -269,6 +283,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
         }
         store.save("nickname", &nickname)?;
         store.save("resolution", &selected)?;
+        store.save("project", &project)?;
         selected
     };
     state.shared.begin(Activity::Game)?;
@@ -282,7 +297,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
     };
     let (host, port, nick) = (ep.host.clone(), ep.port, nickname.clone());
     let launched = tauri::async_runtime::spawn_blocking(move || {
-        backend.launch(&host, port, &nick, credentials.as_deref(), &resolution, line, &progress)
+        backend.launch(&host, port, &nick, credentials.as_deref(), &resolution, &project, line, &progress)
     })
     .await
     .map_err(|e| e.to_string())
@@ -411,7 +426,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            init, listings, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, notice,
+            init, listings, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
             answer_credentials, connect, version_inventory, change_version
         ])
         .run(tauri::generate_context!())
