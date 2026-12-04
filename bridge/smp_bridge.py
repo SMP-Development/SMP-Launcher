@@ -104,13 +104,13 @@ class Bridge:
                 result=self.backend.probe(message["host"],port)
             elif op == "listings":
                 result = self.backend.listings()
-            elif op in ("launch", "launch_hydra"):
+            elif op in ("launch", "launch_hydra", "launch_darner", "launch_kemerd", "launch_neptune"):
                 port = message["port"]
                 if not isinstance(port, int) or isinstance(port, bool):
                     raise ValueError("Invalid port")
                 args = (str(message["host"]), port, str(message["nickname"]), message.get("credentials"))
                 resolution = message.get("resolution")
-                options = {"project": "hydra"} if op == "launch_hydra" else {}
+                options = {"project": op.removeprefix("launch_")} if op != "launch" else {}
                 if resolution is None:
                     process = self.backend.launch(*args, **options)
                 elif not isinstance(resolution, str) or resolution not in (

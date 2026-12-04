@@ -214,7 +214,7 @@ fn save_nickname(state: State<Launcher>, nickname: String) -> Result<(), String>
 const RESOLUTIONS: &[&str] = &["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"];
 
 fn valid_project(project: &str) -> bool {
-    matches!(project, "cool_fox" | "hydra")
+    matches!(project, "cool_fox" | "hydra" | "darner" | "kemerd" | "neptune")
 }
 
 #[tauri::command]

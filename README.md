@@ -27,6 +27,10 @@ IP/port (IPv4 and IPv6), "SMP ban" status, support for previously configured clo
 servers, login and registration form, error log, keyboard support, and scaling.
 The favorites database uses the same SQLite schema, so the old database opens as is.
 
+## Runtime selection
+
+The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. The portable client includes cool_fox (the default), VIctory-Hydra, Darner (formerly VIctory-NVIDIA), Kemerd's Broadside-RT (formerly VIctory-NVIDIA-RT) and Project Neptune VI. Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
+
 ## Game resolution
 
 Use the game resolution selector above Connect. The launcher saves the selection on this PC. The profile option keeps the existing VIctory settings. The bundled CoolFox runtime supports 1280×720, 1664×936, 1920×1080, 2560×1440 and 3840×2160 output. The two lower presets render the scene at 640×360 or 960×540 and upscale to 1280×720 for display. Explicit native presets use full render scale. A change takes effect on the next game launch.

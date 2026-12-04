@@ -107,12 +107,18 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual(self.out.take()["ok"]["session"], 1)
         self.assertEqual(calls, [(("h", 1, "n", None), "640x360")])
 
-    def test_hydra_and_resolution_reach_the_same_launch(self):
+    def test_selected_project_and_resolution_reach_the_same_launch(self):
         calls = []
         self.backend.launch = lambda *args, **options: calls.append(options) or Process(0)
-        self.inp.put({"id": 27, "op": "launch_hydra", "host": "h", "port": 1, "nickname": "n", "resolution": "640x360"})
-        self.assertEqual(self.out.take()["ok"]["session"], 1)
-        self.assertEqual(calls, [{"project": "hydra", "resolution": "640x360"}])
+        for session, project in enumerate(("hydra", "darner", "kemerd", "neptune"), 1):
+            with self.subTest(project=project):
+                self.inp.put({"id": 27, "op": "launch_" + project, "host": "h", "port": 1,
+                              "nickname": "n", "resolution": "640x360"})
+                reply = self.out.take()
+                while "id" not in reply:
+                    reply = self.out.take()
+                self.assertEqual(reply["ok"]["session"], session)
+                self.assertEqual(calls[-1], {"project": project, "resolution": "640x360"})
 
     def test_unknown_resolution_cannot_launch(self):
         self.inp.put({"id": 26, "op": "launch", "host": "h", "port": 1, "nickname": "n", "resolution": "41x1"})

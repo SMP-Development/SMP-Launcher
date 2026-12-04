@@ -201,8 +201,8 @@ impl Backend {
 
 fn launch_on(b: &Bridge, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str, project: &str) -> Result<(), String> {
     let mut request = json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials});
-    if project == "hydra" {
-        request["op"] = json!("launch_hydra");
+    if project != "cool_fox" {
+        request["op"] = json!(format!("launch_{project}"));
     }
     if resolution != "profile" {
         request["resolution"] = json!(resolution);
