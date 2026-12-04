@@ -27,6 +27,8 @@ pub struct Listing {
     pub name: String,
     /// Full version or compatibility line announced by the server catalog.
     pub smp: Option<String>,
+    /// Nickname rule of the server: `"cyrillic"` (the default) or `"any"`.
+    pub nicks: String,
 }
 
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
@@ -38,6 +40,12 @@ pub struct Catalog {
 impl Catalog {
     pub fn banned(&self, address: &str) -> bool {
         self.bans.iter().any(|b| b == address)
+    }
+
+    /// Russian servers take only a Cyrillic first name and surname; a catalog entry with
+    /// `"nicks":"any"` (an English server) lifts that. Servers outside the catalog keep the rule.
+    pub fn cyrillic_nicks(&self, address: &str) -> bool {
+        self.hosted.iter().find(|l| l.address == address).is_none_or(|l| l.nicks != "any")
     }
 
     pub fn line(&self, address: &str) -> Option<Line> {
@@ -71,8 +79,13 @@ impl Catalog {
                 Version::parse(text).map(|v| v.to_string())
                     .or_else(|| Line::parse(text).map(|line| line.to_string()))
             });
+            let nicks = match entry.get("nicks").and_then(Value::as_str) {
+                Some("any") => "any",
+                _ => "cyrillic",
+            }
+            .to_string();
             if seen.insert(ep.address.clone()) {
-                hosted.push(Listing { address: ep.address, name, smp });
+                hosted.push(Listing { address: ep.address, name, smp, nicks });
             }
         }
         let bans = list("bans")?
@@ -549,7 +562,7 @@ mod tests {
     fn catalog_is_canonical_and_tolerant() {
         let c = Catalog::from_value(&json!({
             "hosted": [
-                {"address": "10.0.0.1", "name": "  Vice   Beach  ", "smp": "0.3.1"},
+                {"address": "10.0.0.1", "name": "  Vice   Beach  ", "smp": "0.3.1", "nicks": "any"},
                 {"address": "10.0.0.1:7777", "name": "дубль"},
                 {"address": "не адрес", "name": "x"},
                 {"address": "10.0.0.2:8000", "name": "плохое\nимя"},
@@ -561,8 +574,8 @@ mod tests {
         assert_eq!(
             c.hosted,
             [
-                Listing { address: "10.0.0.1:7777".into(), name: "Vice Beach".into(), smp: Some("0.3.1".into()) },
-                Listing { address: "10.0.0.2:8000".into(), name: "10.0.0.2:8000".into(), smp: None },
+                Listing { address: "10.0.0.1:7777".into(), name: "Vice Beach".into(), smp: Some("0.3.1".into()), nicks: "any".into() },
+                Listing { address: "10.0.0.2:8000".into(), name: "10.0.0.2:8000".into(), smp: None, nicks: "cyrillic".into() },
             ]
         );
         assert!(c.banned("10.0.0.2:8000"));

@@ -285,10 +285,60 @@ function switchTab(tab, focus) {
 }
 
 // ---------- Actions ----------
+// Forum links for the notice before connecting. Empty url: the link is not published yet.
+const COMMUNITY_LINKS = [
+  { name: "Форум SMP", url: "" },
+  { name: "Форум Leonida RP", url: "" },
+];
+
+// A Russian server takes a Cyrillic first name and surname (src/main.rs, cyrillic_nickname);
+// a catalog entry with "nicks":"any" lifts the rule. The launcher core checks it again.
+function cyrillicNickname(nick) {
+  const word = /^[А-ЯЁ][а-яё]+$/;
+  const parts = nick.split(" ");
+  return [...nick].length <= 24 && parts.length === 2 && parts.every((w) => word.test(w));
+}
+
+function nickRule(address) {
+  const listing = state.catalog && state.catalog.hosted.find((r) => r.address === address);
+  return !listing || listing.nicks !== "any";
+}
+
+// Shows a dialog and resolves true when it was closed with the main button.
+function ask(id) {
+  return new Promise((resolve) => {
+    const dialog = $(id);
+    dialog.returnValue = "";
+    dialog.addEventListener("close", () => resolve(dialog.returnValue === "ok"), { once: true });
+    dialog.showModal();
+  });
+}
+
+function renderLinks() {
+  $("community-links").replaceChildren(...COMMUNITY_LINKS.map((l) => {
+    const li = document.createElement("li");
+    const name = document.createElement("strong");
+    name.textContent = l.name;
+    const value = document.createElement("span");
+    value.className = l.url ? "url" : "soon";
+    value.textContent = l.url || "ссылка появится позже";
+    li.append(name, value);
+    return li;
+  }));
+}
+
 async function connect() {
   if (state.playing) return;
   const sel = current();
   if (!sel) return setStatus("Выберите сервер в списке.");
+  const nickname = $("nickname").value.trim();
+  if (nickRule(sel.address) && !cyrillicNickname(nickname)) {
+    await ask("nick-dialog");
+    $("nickname").focus();
+    return setStatus("Ник — имя и фамилия кириллицей, например «Мэтью Болл».", true);
+  }
+  renderLinks();
+  if (!(await ask("fps-dialog")) || !(await ask("creators-dialog"))) return setStatus("Подключение отменено.");
   state.playing = true;
   render();
   try {
@@ -529,7 +579,7 @@ function browserMock() {
         setTimeout(() => ok({
           hosted: [
             { address: "127.0.0.1:7777", name: "Leonida RP · макет", smp: "0.3" },
-            { address: "127.0.0.1:7778", name: "Тестовый сервер · макет", smp: "0.4" },
+            { address: "127.0.0.1:7778", name: "Тестовый сервер · макет", smp: "0.4", nicks: "any" },
             { address: "127.0.0.1:7779", name: "Закрытый сервер · макет" },
           ],
           bans: ["127.0.0.1:7779"],

@@ -202,6 +202,14 @@ input[type="radio"] { accent-color: var(--neon); }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .dialog-actions .btn { min-width: 0; padding: 11px 20px; }
 #notice-dialog { width: min(620px, 92vw); }
+#nick-dialog, #fps-dialog, #creators-dialog { width: min(520px, 92vw); }
+.examples { margin: 2px 0 10px; padding-left: 20px; color: var(--sand); }
+.examples li { margin: 2px 0; }
+.english { margin: 12px 0 0; padding-top: 10px; border-top: 1px solid var(--rule); color: var(--pool); }
+.links { list-style: none; padding: 0; margin: 4px 0 0; }
+.links li { padding: 6px 0; border-bottom: 1px solid var(--rule); display: flex; gap: 8px; flex-wrap: wrap; }
+.links .soon { color: var(--sand-dim); }
+.links .url { user-select: text; color: var(--pool); }
 #versions-dialog { width: min(570px, 92vw); max-height: 85vh; overflow-y: auto; }
 #versions-dialog h3 { margin: 20px 0 7px; color: var(--pool); font: 600 1rem var(--sign); }
 .version-list { list-style: none; padding: 0; margin: 0; }

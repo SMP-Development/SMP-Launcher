@@ -248,6 +248,22 @@ pub fn valid_nickname(nick: &str) -> bool {
     (3..=24).contains(&nick.chars().count()) && nick.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '_')
 }
 
+/// The nickname on a Russian server: a first name and a surname in Cyrillic, one space between
+/// them, each from a capital letter, no digits or symbols. For example "Мэтью Болл".
+pub fn cyrillic_nickname(nick: &str) -> bool {
+    let upper = |c: char| ('А'..='Я').contains(&c) || c == 'Ё';
+    let lower = |c: char| ('а'..='я').contains(&c) || c == 'ё';
+    let word = |w: &str| {
+        let mut chars = w.chars();
+        chars.next().is_some_and(upper) && w.chars().count() >= 2 && chars.all(lower)
+    };
+    let parts: Vec<&str> = nick.split(' ').collect();
+    nick.chars().count() <= 24 && parts.len() == 2 && parts.iter().all(|w| word(w))
+}
+
+pub const CYRILLIC_NICK_ERROR: &str = "Ник — имя и фамилия кириллицей через пробел, например «Мэтью Болл». \
+English-speaking players: please wait a little for the English server to open.";
+
 fn has_tls(dir: &str) -> bool {
     TLS_FILES.iter().all(|f| Path::new(dir).join(f).is_file())
 }
@@ -259,6 +275,9 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
     let nickname = nickname.trim().to_owned();
     if !valid_nickname(&nickname) {
         return Err("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.".into());
+    }
+    if state.catalog.lock().unwrap().as_ref().is_none_or(|c| c.cyrillic_nicks(&ep.address)) && !cyrillic_nickname(&nickname) {
+        return Err(CYRILLIC_NICK_ERROR.into());
     }
     match state.catalog.lock().unwrap().as_ref() {
         Some(catalog) if catalog.banned(&ep.address) => return Err("Этот сервер заблокирован в каталоге SMP.".into()),
@@ -435,7 +454,7 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{valid_nickname, Activity, Shared};
+    use super::{cyrillic_nickname, valid_nickname, Activity, Shared};
 
     #[test]
     fn version_changes_are_exclusive_with_game_sessions() {
@@ -458,6 +477,18 @@ mod tests {
         }
         for bad in ["ab", "!", "Тони!", "a\tb", "x".repeat(25).as_str()] {
             assert!(!valid_nickname(bad), "{bad}");
+        }
+    }
+
+    #[test]
+    fn cyrillic_nicknames() {
+        for ok in ["Мэтью Болл", "Анна Смирнова", "Карлос Мендес", "Ёжик Ёлкин"] {
+            assert!(cyrillic_nickname(ok) && valid_nickname(ok), "{ok}");
+        }
+        let bad = ["Matthew Ball", "Мэтью", "мэтью болл", "Мэтью  Болл", " Мэтью Болл", "Мэтью Болл Третий",
+            "Мэтью_Болл", "Мэтью Болл1", "Мэтью-Болл", "Мэтью Б", "Мэтью БОЛЛ", "Mэтью Болл", "Константинопольский Константинопольский"];
+        for nick in bad {
+            assert!(!cyrillic_nickname(nick), "{nick}");
         }
     }
 }

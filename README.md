@@ -111,7 +111,7 @@ Launcher → service:
 
 | Message | Response |
 |---|---|
-| `{"id":1,"op":"listings"}` | `{"id":1,"ok":{"hosted":[{"address":"IP:port","name":"…","smp":"0.3"}],"bans":[{"address":"IP:port"}]}}`; `smp` (optional) is the SMP line the server requires |
+| `{"id":1,"op":"listings"}` | `{"id":1,"ok":{"hosted":[{"address":"IP:port","name":"…","smp":"0.3"}],"bans":[{"address":"IP:port"}]}}`; `smp` (optional) is the SMP line the server requires; `nicks` (optional, `"cyrillic"` by default, `"any"` for an English server) is the nickname rule |
 | `{"id":3,"op":"probe","host":"1.2.3.4","port":7777}` | `{"id":3,"ok":{"smp":"0.3.1"}}`: the SMP version of a server outside the catalog (several versions, below) |
 | `{"id":2,"op":"launch","host":"1.2.3.4","port":7777,"nickname":"…","credentials":"C:\\…" \| null}` | `{"id":2,"ok":{"session":1}}` |
 | `{"reply":5,"password":"…","gender":0}` or `{"reply":5,"cancel":true}` | reply to `credentials` |
@@ -129,6 +129,23 @@ Service → launcher (events):
 If the service exits, the launcher will restart it on the next request.
 The catalog is still rechecked by the service before launch: the window check is
 only a hint to the player.
+
+## Before Connecting
+
+Every connection passes three windows before the usual login or registration form:
+
+1. **Nickname.** A server with the default `"nicks":"cyrillic"` rule (and any server outside the
+   catalog) takes only a Cyrillic first name and surname with one space, each from a capital
+   letter, for example "Мэтью Болл". Another nickname opens a window with the rule, examples and
+   an English note that the English server opens later; nothing connects. The launcher core
+   (`cyrillic_nickname` in `src/main.rs`) checks the same rule again.
+2. **Performance.** Low FPS comes from the emulators, not from SMP; update SMP Launcher often to get
+   faster emulators. It asks players to send bugs to the forums: the links are `COMMUNITY_LINKS` in
+   `ui/app.js` and show "ссылка появится позже" until they are filled in.
+3. **Content creators.** Content about this multiplayer may get accounts blocked over Take-Two
+   claims; it is made at the creator's own risk.
+
+Cancel in either notice stops the connection.
 
 ## SMP Versions
 
