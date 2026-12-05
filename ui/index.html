@@ -25,7 +25,7 @@
     </nav>
     <label class="nick">
       <span>Ник</span>
-      <input id="nickname" autocomplete="off" spellcheck="false" maxlength="24" placeholder="Мэтью Болл">
+      <input id="nickname" autocomplete="off" spellcheck="false" maxlength="24" placeholder="Tommy_Vercetti">
     </label>
   </header>
 
@@ -110,50 +110,6 @@
       <div class="dialog-actions">
         <button class="ghost" type="button" data-cancel>Отмена</button>
         <button class="btn" value="ok">Сохранить</button>
-      </div>
-    </form>
-  </dialog>
-
-  <!-- Before every connection: nickname rule, then two notices, then the usual login. -->
-  <dialog id="nick-dialog" aria-labelledby="nick-title">
-    <form method="dialog">
-      <h2 id="nick-title">Ник не подходит</h2>
-      <p class="lede">На этом сервере ник — имя и фамилия на кириллице через один пробел, каждое с заглавной буквы. Без латиницы, цифр и спецсимволов.</p>
-      <p class="lede">Например:</p>
-      <ul class="examples">
-        <li>Мэтью Болл</li>
-        <li>Анна Смирнова</li>
-        <li>Карлос Мендес</li>
-        <li>Лючия Каминос</li>
-      </ul>
-      <p class="english" lang="en">English-speaking players: this server is for Russian speakers. Please wait a little for the English server to open.</p>
-      <div class="dialog-actions">
-        <button class="btn" value="ok" autofocus>Исправить ник</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="fps-dialog" aria-labelledby="fps-title">
-    <form method="dialog">
-      <h2 id="fps-title">Перед входом</h2>
-      <p class="lede">FPS в игре может быть низким. Это связано не с мультиплеером SMP, а с эмуляторами, на которых он работает. Эмуляторы активно развиваются: чаще обновляйте SMP Launcher — в новых версиях появляются более быстрые и оптимизированные эмуляторы.</p>
-      <p class="lede">Вы всегда можете помочь разработке и проекту: присылайте найденные ошибки на форум.</p>
-      <ul class="links" id="community-links"></ul>
-      <div class="dialog-actions">
-        <button class="ghost" value="cancel">Отмена</button>
-        <button class="btn" value="ok" autofocus>Далее</button>
-      </div>
-    </form>
-  </dialog>
-
-  <dialog id="creators-dialog" aria-labelledby="creators-title">
-    <form method="dialog">
-      <h2 id="creators-title">Для контентмейкеров</h2>
-      <p class="lede">Видео, стримы и другой контент по этому мультиплееру могут привести к блокировке вашего аккаунта из-за исков Take-Two Interactive.</p>
-      <p class="lede">Создавайте такой контент только на свой страх и риск.</p>
-      <div class="dialog-actions">
-        <button class="ghost" value="cancel">Отмена</button>
-        <button class="btn" value="ok" autofocus>Понимаю, продолжить</button>
       </div>
     </form>
   </dialog>
