@@ -207,7 +207,7 @@ Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
 
 ## Installer and updates
 
-- **`SMP-Setup.exe`** is `SMP.exe` plus `tools/Installer.cs`, built with the .NET Framework compiler
+- **[`SMP-Setup.exe`](dist/SMP-Setup.exe)** (Git LFS, rebuild it with every `dist/SMP.exe`) is `SMP.exe` plus `tools/Installer.cs`, built with the .NET Framework compiler
   that ships with Windows. It copies `SMP.exe` to `%LOCALAPPDATA%\Programs\SMP Launcher\` (or a chosen
   folder), makes Start menu and desktop shortcuts and registers the program in "Installed apps". It
   needs no administrator rights. `/S` installs silently, `/D=FOLDER` sets the folder. `SMP.exe` alone
