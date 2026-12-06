@@ -24,8 +24,8 @@ use std::time::Duration;
 
 /// File in the root of every version bundle.
 pub const MANIFEST: &str = "smp-version.json";
-const INDEX_LIMIT: u64 = 1 << 20;
-const SIGNATURE_LIMIT: u64 = 1024;
+pub const INDEX_LIMIT: u64 = 1 << 20;
+pub const SIGNATURE_LIMIT: u64 = 1024;
 const MAX_ARCHIVE: u64 = 16 << 30;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -127,7 +127,7 @@ pub fn key(text: &str) -> Option<VerifyingKey> {
 }
 
 /// Archives come over HTTPS; plain HTTP only from this computer (tests, a local mirror).
-fn allowed_url(url: &str) -> bool {
+pub fn allowed_url(url: &str) -> bool {
     url.starts_with("https://") || url.starts_with("http://127.0.0.1:") || url.starts_with("http://localhost:")
 }
 
@@ -410,7 +410,7 @@ pub struct Source {
     pub keys: Vec<VerifyingKey>,
 }
 
-fn agent() -> ureq::Agent {
+pub fn agent() -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_recv_response(Some(Duration::from_secs(20)))
@@ -418,7 +418,7 @@ fn agent() -> ureq::Agent {
         .new_agent()
 }
 
-fn fetch(url: &str, limit: u64) -> Result<Vec<u8>, String> {
+pub fn fetch(url: &str, limit: u64) -> Result<Vec<u8>, String> {
     let response = agent().get(url).call().map_err(|e| e.to_string())?;
     response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())
 }

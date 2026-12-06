@@ -7,6 +7,7 @@ mod address;
 mod backend;
 mod i18n;
 mod store;
+mod updates;
 mod versions;
 
 use address::endpoint;
@@ -19,6 +20,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use store::{Favorite, Store};
 use tauri::{AppHandle, Emitter, Manager, State};
+use updates::{Feed, Notes, Updater};
 
 const NOTICE: &str = include_str!("../NOTICE-RU.md");
 const TLS_FILES: [&str; 3] = ["ca.pem", "cert.pem", "key.pem"];
@@ -27,6 +29,9 @@ const TLS_FILES: [&str; 3] = ["ca.pem", "cert.pem", "key.pem"];
 const RELEASE_KEYS: Option<&str> = option_env!("SMP_RELEASE_KEYS");
 /// Release index on the SMP site, set at build time; `--releases` overrides it.
 const RELEASES_URL: Option<&str> = option_env!("SMP_RELEASES_URL");
+/// Keys (as above) that sign updates of the launcher itself, and the address of the update feed.
+const UPDATE_KEYS: Option<&str> = option_env!("SMP_UPDATE_KEYS");
+const UPDATE_URL: Option<&str> = option_env!("SMP_UPDATE_URL");
 
 /// What SMP service threads need: a window for events, pending login forms, a session.
 #[derive(Default)]
@@ -125,6 +130,30 @@ struct Launcher {
     shared: Arc<Shared>,
     catalog: Mutex<Option<Catalog>>,
     demo: bool,
+    updater: Updater,
+    /// Version that already replaced SMP.exe in this run; it starts after a restart.
+    updated: Mutex<Option<String>>,
+    /// Held while an update downloads, so a second click cannot start another one.
+    updating: Arc<Mutex<()>>,
+}
+
+/// What the window shows about updates.
+#[derive(Serialize)]
+struct UpdateStatus {
+    /// A newer launcher than this one, not installed yet.
+    available: Option<Available>,
+    /// Already in place of SMP.exe, waiting for a restart.
+    installed: Option<String>,
+}
+
+#[derive(Serialize)]
+struct Available {
+    version: String,
+    notes: Notes,
+    size: u64,
+    /// This exact file was installed before and the launcher is still older: do not repeat it
+    /// automatically (the published file does not contain the announced version).
+    tried: bool,
 }
 
 #[derive(Serialize)]
@@ -140,6 +169,10 @@ struct Init {
     smp: Vec<String>,
     /// Interface language: "ru" or "en".
     lang: &'static str,
+    /// One of UPDATE_MODES.
+    update_mode: String,
+    /// This build knows where its updates come from.
+    updates: bool,
 }
 
 #[tauri::command]
@@ -157,6 +190,8 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
         version: env!("CARGO_PKG_VERSION"),
         smp: state.backend.installed(),
         lang: i18n::code(),
+        update_mode: update_mode(&store),
+        updates: state.updater.configured(),
     })
 }
 
@@ -234,6 +269,74 @@ fn save_resolution(state: State<Launcher>, resolution: String) -> Result<(), Str
         return Err(tr!("Выберите разрешение из списка.", "Choose a resolution from the list.").into());
     }
     state.store.lock().unwrap().save("resolution", &resolution)
+}
+
+/// auto: download and install in the background; notify: offer it; off: check only by hand.
+const UPDATE_MODES: &[&str] = &["auto", "notify", "off"];
+
+fn update_mode(store: &Store) -> String {
+    store.setting("update_mode").filter(|m| UPDATE_MODES.contains(&m.as_str())).unwrap_or_else(|| "notify".into())
+}
+
+#[tauri::command]
+fn save_update_mode(state: State<Launcher>, mode: String) -> Result<(), String> {
+    if !UPDATE_MODES.contains(&mode.as_str()) {
+        return Err(tr!("Неизвестный режим обновления", "Unknown update mode").into());
+    }
+    state.store.lock().unwrap().save("update_mode", &mode)
+}
+
+async fn newer_feed(state: &State<'_, Launcher>) -> Result<Option<Feed>, String> {
+    let updater = state.updater.clone();
+    let feed = tauri::async_runtime::spawn_blocking(move || updater.feed()).await.map_err(|e| e.to_string())??;
+    let current = state.updated.lock().unwrap().clone().unwrap_or_else(|| env!("CARGO_PKG_VERSION").into());
+    Ok(Some(feed).filter(|f| f.newer_than(&current)))
+}
+
+#[tauri::command]
+async fn check_update(state: State<'_, Launcher>) -> Result<UpdateStatus, String> {
+    let feed = newer_feed(&state).await?;
+    let tried = state.store.lock().unwrap().setting("update_sha256");
+    Ok(UpdateStatus {
+        available: feed.map(|f| Available { tried: tried.as_deref() == Some(f.sha256.as_str()), version: f.version, notes: f.notes, size: f.size }),
+        installed: state.updated.lock().unwrap().clone(),
+    })
+}
+
+/// Downloads the newest launcher and puts it in place of SMP.exe. Returns its version.
+#[tauri::command]
+async fn install_update(app: AppHandle, state: State<'_, Launcher>) -> Result<String, String> {
+    // The feed is read again: the window only asks, it cannot name a file.
+    let feed = newer_feed(&state).await?.ok_or(tr!("Установлена последняя версия лаунчера.", "This is the latest launcher version."))?;
+    let (updater, updating, wanted) = (state.updater.clone(), state.updating.clone(), feed.clone());
+    tauri::async_runtime::spawn_blocking(move || {
+        let _one = updating.try_lock().map_err(|_| tr!("Обновление уже загружается.", "The update is already downloading.").to_string())?;
+        let mut last = u64::MAX;
+        updater.install(&wanted, &mut |done, total| {
+            let percent = done * 100 / total.max(1);
+            if percent != last {
+                last = percent;
+                let _ = app.emit("update-progress", percent);
+            }
+        })
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    *state.updated.lock().unwrap() = Some(feed.version.clone());
+    let _ = state.store.lock().unwrap().save("update_sha256", &feed.sha256);
+    Ok(feed.version)
+}
+
+/// Closes the window; SMP.exe sees the exit code and starts the updated file.
+#[tauri::command]
+fn restart_launcher(app: AppHandle, state: State<Launcher>) -> Result<(), String> {
+    if state.updated.lock().unwrap().is_none() {
+        return Err(tr!("Обновление ещё не установлено.", "No update is installed yet.").into());
+    }
+    // Never finished: no game or version change may start while the window closes.
+    state.shared.begin(Activity::ChangingVersions)?;
+    app.exit(updates::RESTART_CODE);
+    Ok(())
 }
 
 #[tauri::command]
@@ -323,25 +426,30 @@ struct Options {
     releases: Option<String>,
     keys: Vec<String>,
     database: Option<PathBuf>,
+    updates: Option<String>,
+    update_keys: Vec<String>,
 }
 
 const USAGE: &str = "smp-launcher [--database PATH] [--versions FOLDER [--releases URL] [--release-key HEX]...]
-             [--host PROGRAM [ARGUMENTS...]]
+             [--updates URL] [--update-key HEX]... [--host PROGRAM [ARGUMENTS...]]
 
 Without --host and --versions the launcher opens a mockup: sample servers, no network, no game.
 --versions: folder of installed SMP versions; the version a server needs is downloaded
   from the signed index --releases (releases.json and releases.json.sig).
+--updates: signed feed with the newest launcher (launcher.json and launcher.json.sig).
 --host starts one SMP service; everything after it is its command line.";
 
 fn options() -> Result<Options, String> {
     let mut args = std::env::args().skip(1);
-    let mut opts = Options { host: None, versions: None, releases: None, keys: Vec::new(), database: None };
+    let mut opts = Options { host: None, versions: None, releases: None, keys: Vec::new(), database: None, updates: None, update_keys: Vec::new() };
     while let Some(arg) = args.next() {
         match arg.as_str() {
             "--database" => opts.database = Some(args.next().ok_or(USAGE)?.into()),
             "--versions" => opts.versions = Some(args.next().ok_or(USAGE)?.into()),
             "--releases" => opts.releases = Some(args.next().ok_or(USAGE)?),
             "--release-key" => opts.keys.push(args.next().ok_or(USAGE)?),
+            "--updates" => opts.updates = Some(args.next().ok_or(USAGE)?),
+            "--update-key" => opts.update_keys.push(args.next().ok_or(USAGE)?),
             "--host" => {
                 let program = args.next().ok_or(USAGE)?;
                 opts.host = Some((program, args.collect()));
@@ -351,6 +459,16 @@ fn options() -> Result<Options, String> {
         }
     }
     Ok(opts)
+}
+
+/// Ed25519 keys from the build (comma-separated) and the command line; a bad one stops the launcher.
+fn signing_keys(built: Option<&str>, extra: Vec<String>) -> Vec<ed25519_dalek::VerifyingKey> {
+    let keys = built.unwrap_or("").split(',').map(str::to_owned).chain(extra).filter(|k| !k.trim().is_empty());
+    let keys = keys.map(|k| versions::key(&k).ok_or(trf!("Неверный ключ подписи версий SMP: {k}", "Invalid SMP release signing key: {k}"))).collect::<Result<Vec<_>, _>>();
+    keys.unwrap_or_else(|e| {
+        rfd::MessageDialog::new().set_title("SMP Launcher").set_description(&e).show();
+        std::process::exit(2)
+    })
 }
 
 fn main() {
@@ -381,15 +499,15 @@ fn main() {
                 .set_description(trf!("Не удалось открыть хранилище версий. Закройте другие окна SMP и повторите. {e}", "Could not open the SMP versions folder. Close other SMP windows and try again. {e}")).show();
             std::process::exit(1)
         });
+    let updater = Updater {
+        url: opts.updates.or(UPDATE_URL.map(str::to_owned)).unwrap_or_default(),
+        keys: signing_keys(UPDATE_KEYS, opts.update_keys),
+        player: std::env::var_os("SMP_PLAYER_EXE").map(PathBuf::from),
+    };
     let backend = match (opts.host, opts.versions) {
         (Some((program, args)), _) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
         (None, Some(root)) => {
-            let keys = RELEASE_KEYS.unwrap_or("").split(',').map(str::to_owned).chain(opts.keys).filter(|k| !k.trim().is_empty());
-            let keys = keys.map(|k| versions::key(&k).ok_or(trf!("Неверный ключ подписи версий SMP: {k}", "Invalid SMP release signing key: {k}"))).collect::<Result<Vec<_>, _>>();
-            let keys = keys.unwrap_or_else(|e| {
-                rfd::MessageDialog::new().set_title("SMP Launcher").set_description(&e).show();
-                std::process::exit(2)
-            });
+            let keys = signing_keys(RELEASE_KEYS, opts.keys);
             let url = opts.releases.or(RELEASES_URL.map(str::to_owned)).filter(|u| !u.is_empty());
             let source = url.map(|url| versions::Source { url, keys });
             let bundled = portable_store.as_ref() == Some(&root);
@@ -419,6 +537,9 @@ fn main() {
         shared: shared.clone(),
         catalog: Mutex::new(None),
         demo,
+        updater,
+        updated: Mutex::new(None),
+        updating: Arc::new(Mutex::new(())),
     };
     tauri::Builder::default()
         .manage(launcher)
@@ -435,7 +556,8 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             init, listings, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
-            answer_credentials, connect, version_inventory, change_version
+            answer_credentials, connect, version_inventory, change_version,
+            save_update_mode, check_update, install_update, restart_launcher
         ])
         .run(tauri::generate_context!())
         .expect(tr!("не удалось открыть окно SMP Launcher", "could not open the SMP Launcher window"));

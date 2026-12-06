@@ -44,5 +44,5 @@ if __name__ == "__main__":
     big = draw()
     big.resize((512, 512), Image.LANCZOS).save(OUT / "icon.png")
     big.resize((256, 256), Image.LANCZOS).save(
-        OUT / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
+        OUT / "icon.ico", sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (256, 256)])  # 128 is scaled from 256: the icon must stay small, see refresh-player-ui.ps1
     print("icons/icon.png, icons/icon.ico")
