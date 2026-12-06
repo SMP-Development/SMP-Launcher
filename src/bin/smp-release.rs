@@ -6,6 +6,7 @@
 //!   smp-release remove  releases.json VERSION              take a version out (for example a vulnerability)
 //!   smp-release sign    releases.json SEED                 write releases.json.sig
 //!   smp-release verify  releases.json PUBLIC_KEY_HEX       verify the signed publication
+//!   smp-release launcher SMP.exe VERSION URL SEED launcher.json [NOTES.json]   signed update feed for the launcher
 //!   smp-release key     SEED                               print the public key to build into the launcher
 //!
 //! SEED is a file with 64 hex characters (32 random bytes), for example from
@@ -15,6 +16,8 @@
 #[path = "../i18n.rs"]
 #[allow(dead_code)]
 mod i18n;
+#[path = "../updates.rs"]
+mod updates;
 #[path = "../versions.rs"]
 mod versions;
 
@@ -130,6 +133,25 @@ fn verify(index_path: &str, public_key: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// `launcher.json` + `.sig` for updates of SMP.exe itself. NOTES.json: {"ru": "...", "en": "..."}.
+fn launcher(exe: &str, version: &str, url: &str, seed_path: &str, out: &str, notes: Option<&str>) -> Result<(), String> {
+    let mut file = fs::File::open(exe).map_err(|e| format!("{exe}: {e}"))?;
+    let mut hash = Sha256::new();
+    let size = io::copy(&mut file, &mut hash).map_err(|e| format!("{exe}: {e}"))?;
+    let notes = match notes {
+        Some(p) => serde_json::from_slice(&fs::read(p).map_err(|e| format!("{p}: {e}"))?).map_err(|e| format!("{p}: {e}"))?,
+        None => updates::Notes::default(),
+    };
+    let feed = updates::Feed { kind: updates::KIND.into(), format: 1, version: version.into(), url: url.into(), sha256: hex(&hash.finalize()), size, notes };
+    let json = serde_json::to_string_pretty(&feed).map_err(|e| e.to_string())? + "\n";
+    updates::Feed::parse(json.as_bytes())?;
+    let key = seed(seed_path)?;
+    fs::write(out, &json).map_err(|e| format!("{out}: {e}"))?;
+    fs::write(format!("{out}.sig"), hex(&key.sign(json.as_bytes()).to_bytes()) + "\n").map_err(|e| format!("{out}.sig: {e}"))?;
+    eprintln!("{out}: launcher {version}, signed with {}", hex(key.verifying_key().as_bytes()));
+    Ok(())
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let a: Vec<&str> = args.iter().map(String::as_str).collect();
@@ -139,10 +161,12 @@ fn main() {
         ["remove", index, version] => remove(index, version),
         ["sign", index, seed_path] => sign(index, seed_path),
         ["verify", index, public_key] => verify(index, public_key),
+        ["launcher", exe, version, url, seed_path, out] => launcher(exe, version, url, seed_path, out, None),
+        ["launcher", exe, version, url, seed_path, out, notes] => launcher(exe, version, url, seed_path, out, Some(notes)),
         ["key", seed_path] => seed(seed_path).map(|k| {
             let _ = writeln!(io::stdout(), "{}", hex(k.verifying_key().as_bytes()));
         }),
-        _ => Err("usage: smp-release pack FOLDER OUT.zip | add releases.json ARCHIVE URL | remove releases.json VERSION | sign releases.json SEED | verify releases.json PUBLIC_KEY_HEX | key SEED".into()),
+        _ => Err("usage: smp-release pack FOLDER OUT.zip | add releases.json ARCHIVE URL | remove releases.json VERSION | sign releases.json SEED | verify releases.json PUBLIC_KEY_HEX | launcher SMP.exe VERSION URL SEED launcher.json [NOTES.json] | key SEED".into()),
     };
     if let Err(e) = result {
         eprintln!("smp-release: {e}");

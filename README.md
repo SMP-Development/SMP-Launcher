@@ -6,7 +6,7 @@ the new HUD logo and menu in an existing Windows bundle, run
 `powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 -Ui <path>\absolute-rp\ui`.
 This changes bundled resources only; rebuild the launcher separately for its demo labels.
 
-Send the player `dist/SMP.exe`. On Windows x64, choose a nickname and a server, click Connect, then select the GTA VI installation folder containing `game_scarlett_master.exe` (Xbox 1.0.2.1). SMP remembers the folder. The EXE includes the compatible CoolFox runtime, ScriptHook VI with ocean-clock support, the multiplayer adapter and the free-roam checkpoint. When needed, it installs WebView2 using Microsoft's online installer.
+Send the player `dist/SMP.exe`, or the installer made from it (see "Installer and updates"). On Windows x64, choose a nickname and a server, click Connect, then select the GTA VI installation folder containing `game_scarlett_master.exe` (Xbox 1.0.2.1). SMP remembers the folder. The EXE includes the compatible CoolFox runtime, ScriptHook VI with ocean-clock support, the multiplayer adapter and the free-roam checkpoint. When needed, it installs WebView2 using Microsoft's online installer.
 
 Choose Leonida RP in Hosted. The launcher checks the server version, starts the game and waits for the map to load locally. Only then does the game request a slot. Leonida RP shows its web registration or login form for the chosen nickname. The gamemode controls accounts, character creation and access. Account verification goes through TLS. The Hosted catalog and the selected game server are the launcher’s network endpoints.
 
@@ -92,8 +92,8 @@ process; without Python, this test is skipped.
 
 As before, the launcher is only the window. The Hosted catalog and bans, authentication,
 password hashing, TLS, game launch, and account data remain in the closed
-SMP. The launcher does not go online, does not store passwords, does not write telemetry, and does not
-update itself.
+SMP. The launcher itself goes online only for signed files: SMP versions and its own updates. It does
+not store passwords and does not write telemetry.
 
 Previously SMP imported the Python module `smp_launcher_ui` (version 1 contract).
 Now the window is a separate program, so SMP runs as a **service**
@@ -205,6 +205,45 @@ their code, and players can play on old and new servers.
 Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
 `SMP_RELEASES_URL` from the build), `--release-key HEX` (an extra key, for testing).
 
+## Installer and updates
+
+- **`SMP-Setup.exe`** is `SMP.exe` plus `tools/Installer.cs`, built with the .NET Framework compiler
+  that ships with Windows. It copies `SMP.exe` to `%LOCALAPPDATA%\Programs\SMP Launcher\` (or a chosen
+  folder), makes Start menu and desktop shortcuts and registers the program in "Installed apps". It
+  needs no administrator rights. `/S` installs silently, `/D=FOLDER` sets the folder. `SMP.exe` alone
+  still works without installation.
+- **Removal** is `SMP.exe --uninstall` (`--quiet` without questions). It deletes the program, SMP
+  versions and caches; game saves, favorites, settings and character keys stay unless the player
+  agrees to delete them too.
+- **Updates.** The launcher reads `https://6mp.pro/updates/launcher.json` and `launcher.json.sig`:
+
+  ```json
+  {"kind": "smp-launcher", "format": 1, "version": "0.2.1", "url": "https://…/SMP-Launcher-0.2.1.exe",
+   "sha256": "<64 hex>", "size": 107566080, "notes": {"ru": "…", "en": "…"}}
+  ```
+
+  The signature is Ed25519 over the exact bytes, as 128 hex characters. The address and the public key
+  are built in (`SMP_UPDATE_URL`, `SMP_UPDATE_KEYS` at build time); without them the launcher does not
+  check. Only a version newer than its own is accepted, and the file must match the signed size and
+  SHA-256. The running `SMP.exe` is renamed to `SMP.exe.old` and the new file takes its place, so the
+  open window and a game keep working; the new version runs after "Restart" or at the next start, which
+  also deletes the old copy.
+- **Settings** (the button next to the nickname): install automatically, tell about a new version (the
+  default), or do not check. If an installed update still reports an older version, it is offered again
+  but not installed automatically, so a wrong release cannot loop.
+- **Releasing a launcher.** Raise the version in `Cargo.toml` and `tauri.conf.json`, build
+  `smp-launcher.exe` with both variables set, then:
+
+  ```powershell
+  tools\refresh-player-ui.ps1 -Launcher smp-launcher.exe   # dist\SMP.exe
+  tools\build-installer.ps1                                # dist\SMP-Setup.exe
+  smp-release launcher dist\SMP.exe 0.2.1 https://6mp.pro/downloads/SMP-Launcher-0.2.1.exe D:\keys\launcher-update.seed launcher.json notes.json
+  ```
+
+  Publish both files and the feed with `tools/publish_site.py --installer … --feed …` in SMP-Web. The
+  seed signs code that runs on every player's computer: keep it off the web server and out of Git, and
+  keep a backup. Without it, installed launchers accept no further updates.
+
 ## Structure
 
 | Path | What it contains |
@@ -215,11 +254,13 @@ Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
 | `src/bin/smp-release.rs` | release tool for the SMP owner: pack, add, remove, sign |
 | `src/i18n.rs` | interface language: detection, `SMP_LANG`, Russian and English message pairs |
 | `src/address.rs` | IP and port parsing (like `addresses.py`) |
+| `src/updates.rs` | updates of the launcher itself: signed feed, download, replacing `SMP.exe` |
 | `src/store.rs` | favorites and settings in SQLite |
 | `ui/` | layout, styles, and window logic (`i18n.js`: Russian and English strings); `skyline.svg` is from the site |
 | `bridge/` | bridge for the Python backend, mock service, and tests |
 | `tools/make_icons.py` | draws `icons/` (Pillow required) |
-| `tools/PortableLauncher.cs` | the `SMP.exe` wrapper: unpacks the bundled version and starts the launcher |
+| `tools/PortableLauncher.cs` | the `SMP.exe` wrapper: unpacks the bundled version, starts the launcher, restarts it after an update, uninstalls |
+| `tools/Installer.cs`, `tools/build-installer.ps1` | `SMP-Setup.exe` |
 | `tools/refresh-player-ui.ps1` | rebuilds `dist/SMP.exe` with the current gamemode panels, launcher and version files |
 
 Code rights for the previous launcher — [NOTICE-RU.md](NOTICE-RU.md): address parsing

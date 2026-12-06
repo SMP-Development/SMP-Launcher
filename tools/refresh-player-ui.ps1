@@ -97,13 +97,27 @@ try {
         }
     } finally { $zip.Dispose() }
 
+    # File properties and the version in "Installed apps": the launcher version.
+    if ((Get-Content -Raw (Join-Path $repo "Cargo.toml")) -notmatch '(?m)^version = "(\d+\.\d+\.\d+)"') { throw "No version in Cargo.toml" }
+    $info = Join-Path $work "AssemblyInfo.cs"
+    "using System.Reflection;`n[assembly: AssemblyVersion(`"$($Matches[1]).0`")]`n[assembly: AssemblyProduct(`"SMP Launcher`")]`n[assembly: AssemblyTitle(`"SMP Launcher`")]" |
+        Out-File -Encoding utf8 $info
+
     # Same launcher source; the assembly name stays SMP-Client as in the published player.
     $exe = Join-Path $work "SMP-Client.exe"
     $icon = Join-Path $repo "icons\icon.ico"
     & $csc /nologo /target:winexe /platform:x64 /optimize+ "/out:$exe" "/win32icon:$icon" `
         "/resource:$zipPath,client.zip" /reference:System.IO.Compression.dll /reference:System.Windows.Forms.dll `
-        (Join-Path $repo "tools\PortableLauncher.cs")
+        (Join-Path $repo "tools\PortableLauncher.cs") $info
     if ($LASTEXITCODE -ne 0) { throw "csc failed ($LASTEXITCODE)" }
+    # The SMP release builder opens SMP.exe as a zip, and zip readers look for the end of the archive
+    # in the last 64 KB only. Metadata and the icon follow it, so a larger wrapper or icon breaks that.
+    $bytes = [IO.File]::ReadAllBytes($exe)
+    $end = $bytes.Length - 22
+    while ($end -ge 0 -and -not ($bytes[$end] -eq 0x50 -and $bytes[$end + 1] -eq 0x4B -and $bytes[$end + 2] -eq 5 -and $bytes[$end + 3] -eq 6)) {
+        if ($bytes.Length - $end -gt 65557) { throw "More than 64 KB follow the bundled archive: shrink the icon or the wrapper." }
+        $end--
+    }
     Copy-Item -Force $exe $Out
     Write-Host "Player: $Out ($([math]::Round((Get-Item $Out).Length / 1MB, 1)) MB)"
 } finally { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }

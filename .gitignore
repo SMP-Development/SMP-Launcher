@@ -3,6 +3,8 @@
 __pycache__/
 *.pyc
 *.sqlite3
+*.seed
+/dist/SMP-Setup.exe
 *.key
 *.pem
 *.pfx

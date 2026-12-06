@@ -19,6 +19,8 @@ const state = {
   versions: null,
   versionBusy: false,
   removingVersion: null,
+  // Launcher update: step is null, "available", "downloading", "ready" or "failed".
+  update: { configured: false, step: null, version: "", notes: null, size: 0, percent: 0, error: "", checking: false },
 };
 
 // ---------- Data ----------
@@ -151,6 +153,7 @@ function render() {
   $("resolution").disabled = state.playing;
   $("connect").textContent = state.playing ? t("playing") : t("connect");
   if ($("versions-dialog").open) renderVersions();
+  renderUpdate();
 }
 
 function versionStatus(text, error = false) {
@@ -271,6 +274,101 @@ $("versions-dialog").addEventListener("cancel", e => { if (state.versionBusy ===
 $("remove-version-dialog").addEventListener("close", () => {
   if ($("remove-version-dialog").returnValue === "remove") changeVersion("remove", state.removingVersion);
   state.removingVersion = null;
+});
+
+// ---------- Launcher updates and settings ----------
+function renderUpdate() {
+  const u = state.update;
+  $("update-bar").hidden = !u.step;
+  $("update-bar").classList.toggle("error", u.step === "failed");
+  const vars = { version: u.version, size: Math.max(1, Math.round(u.size / 1048576)), percent: u.percent, error: u.error };
+  $("update-text").textContent = u.step ? t("update." + u.step, vars) : "";
+  $("update-notes").textContent = u.step === "available" && u.notes ? u.notes[LANG] || "" : "";
+  $("update-progress").hidden = u.step !== "downloading";
+  $("update-progress").value = u.percent;
+  const action = { available: "update.install", failed: "update.retry", ready: "update.restart" }[u.step];
+  $("update-action").hidden = !action;
+  $("update-action").textContent = action ? t(action) : "";
+  // The restart closes the launcher, and with it the game session it watches.
+  $("update-action").disabled = u.step === "ready" && (state.playing || !!state.versionBusy);
+  $("update-later").hidden = u.step === "downloading";
+  $("check-update").disabled = !u.configured || u.checking || u.step === "downloading";
+}
+
+function settingsStatus(text, error = false) {
+  $("settings-status").textContent = text;
+  $("settings-status").classList.toggle("error", error);
+}
+
+// manual: the button in the settings. At start a failed check stays silent: playing matters more.
+async function checkUpdate(mode, manual = false) {
+  const u = state.update;
+  if (!u.configured || u.checking || u.step === "downloading") return;
+  u.checking = true;
+  if (manual) settingsStatus(t("update.checking"));
+  renderUpdate();
+  try {
+    const result = await invoke("check_update");
+    if (result.available) {
+      Object.assign(u, { step: "available", version: result.available.version, notes: result.available.notes, size: result.available.size });
+      if (manual) settingsStatus(t("update.available", { version: u.version, size: Math.max(1, Math.round(u.size / 1048576)) }));
+      if (mode === "auto" && !result.available.tried) installUpdate();
+    } else if (result.installed) {
+      Object.assign(u, { step: "ready", version: result.installed });
+      if (manual) settingsStatus(t("update.ready", { version: u.version }));
+    } else {
+      u.step = null;
+      if (manual) settingsStatus(t("update.latest"));
+    }
+  } catch (e) {
+    if (manual) settingsStatus(message(e), true);
+  }
+  u.checking = false;
+  renderUpdate();
+}
+
+async function installUpdate() {
+  const u = state.update;
+  if (u.step === "downloading") return;
+  Object.assign(u, { step: "downloading", percent: 0 });
+  renderUpdate();
+  try {
+    u.version = await invoke("install_update");
+    u.step = "ready";
+  } catch (e) {
+    Object.assign(u, { step: "failed", error: message(e) });
+  }
+  settingsStatus("");
+  renderUpdate();
+}
+
+$("update-action").addEventListener("click", () => {
+  if (state.update.step === "ready") {
+    invoke("restart_launcher").catch((e) => setStatus(message(e), true));
+  } else installUpdate();
+});
+$("update-later").addEventListener("click", () => {
+  state.update.step = null;
+  renderUpdate();
+});
+$("show-settings").addEventListener("click", () => {
+  settingsStatus(state.update.configured ? "" : t("update.unconfigured"));
+  $("settings-version").textContent = t("update.current", { version: state.launcherVersion });
+  $("settings-dialog").showModal();
+});
+$("close-settings").addEventListener("click", () => $("settings-dialog").close());
+$("check-update").addEventListener("click", () => checkUpdate("notify", true));
+for (const radio of document.querySelectorAll("[name=update-mode]")) {
+  radio.addEventListener("change", () => {
+    settingsStatus("");
+    invoke("save_update_mode", { mode: radio.value }).then(
+      () => { if (radio.value !== "off") checkUpdate(radio.value); },
+      (e) => settingsStatus(message(e), true));
+  });
+}
+listen("update-progress", (e) => {
+  state.update.percent = e.payload;
+  renderUpdate();
 });
 
 function select(address) {
@@ -493,6 +591,10 @@ listen("game-exited", (e) => {
     $("demo").hidden = !init.demo;
     state.launcherVersion = init.version;
     setVersionFooter(init.smp || []);
+    state.update.configured = init.updates;
+    const mode = document.querySelector(`[name=update-mode][value="${init.update_mode}"]`);
+    if (mode) mode.checked = true;
+    if (init.update_mode !== "off") checkUpdate(init.update_mode);
   } catch (e) {
     setStatus(message(e), true);
   }
@@ -509,12 +611,26 @@ function browserMock() {
   let favorites = [];
   let mockVersion = true;
   let mockRestore = false;
+  let mockUpdated = false;
   let prompt = 0;
   const pending = {};
   const commands = {
     init: () => ({ nickname: "", favorites, demo: true, project: "cool_fox", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
-      resolution: localStorage.getItem("smp-resolution") || "profile" }),
+      resolution: localStorage.getItem("smp-resolution") || "profile",
+      updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
+    save_update_mode: ({ mode }) => localStorage.setItem("smp-update-mode", mode),
+    check_update: () => (mockUpdated ? { available: null, installed: "9.9.9" } : { installed: null, available: { version: "9.9.9", size: 90177536, tried: false,
+      notes: { ru: "Установщик и обновления лаунчера.", en: "Installer and launcher updates." } } }),
+    install_update: async () => {
+      for (let p = 0; p <= 100; p += 10) {
+        emit("update-progress", p);
+        await new Promise((ok) => setTimeout(ok, 120));
+      }
+      mockUpdated = true;
+      return "9.9.9";
+    },
+    restart_launcher: () => location.reload(),
     save_resolution: ({ resolution }) => localStorage.setItem("smp-resolution", resolution),
     version_inventory: () => ({
       installed: mockVersion ? [{ version: "0.3.1", update: null }] : [],
