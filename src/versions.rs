@@ -12,6 +12,7 @@
 //! 3. no newer patch: play the installed one anyway and warn;
 //! 4. nothing installed for the line: download its newest patch.
 
+use crate::i18n::{tr, trf};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -136,22 +137,22 @@ impl Index {
     pub fn verify(json: &[u8], signature: &str, keys: &[VerifyingKey]) -> Result<Index, String> {
         let sig: [u8; 64] = unhex(signature)
             .and_then(|b| b.try_into().ok())
-            .ok_or("Подпись каталога версий SMP повреждена.")?;
+            .ok_or(tr!("Подпись каталога версий SMP повреждена.", "The SMP version catalog signature is damaged."))?;
         let sig = Signature::from_bytes(&sig);
         if keys.is_empty() {
-            return Err("В лаунчер не встроен ключ подписи версий SMP: загрузка версий отключена.".into());
+            return Err(tr!("В лаунчер не встроен ключ подписи версий SMP: загрузка версий отключена.", "This launcher has no SMP release signing key: version downloads are off.").into());
         }
         if !keys.iter().any(|k| k.verify(json, &sig).is_ok()) {
-            return Err("Каталог версий SMP не прошёл проверку подписи.".into());
+            return Err(tr!("Каталог версий SMP не прошёл проверку подписи.", "The SMP version catalog failed the signature check.").into());
         }
         Index::parse(json)
     }
 
     /// Entries with a bad version, URL, hash or size are skipped; duplicates keep the first.
     pub fn parse(json: &[u8]) -> Result<Index, String> {
-        let file: IndexFile = serde_json::from_slice(json).map_err(|_| "Каталог версий SMP повреждён.".to_string())?;
+        let file: IndexFile = serde_json::from_slice(json).map_err(|_| tr!("Каталог версий SMP повреждён.", "The SMP version catalog is damaged.").to_string())?;
         if file.format != 1 {
-            return Err("Каталог версий SMP новее этого лаунчера: обновите SMP Launcher.".into());
+            return Err(tr!("Каталог версий SMP новее этого лаунчера: обновите SMP Launcher.", "The SMP version catalog is newer than this launcher: update SMP Launcher.").into());
         }
         let mut releases: Vec<(Version, Release)> = Vec::new();
         for r in file.releases {
@@ -242,7 +243,7 @@ impl Store {
         match fs::remove_file(marker) {
             Ok(()) => Ok(()),
             Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
-            Err(e) => Err(format!("Не удалось запланировать восстановление: {e}")),
+            Err(e) => Err(trf!("Не удалось запланировать восстановление: {e}", "Could not schedule the restore: {e}")),
         }
     }
 
@@ -277,7 +278,7 @@ impl Store {
     }
 
     fn service_in(dir: PathBuf, v: Version) -> Result<Service, String> {
-        let broken = || format!("Версия SMP {v} установлена не полностью.");
+        let broken = || trf!("Версия SMP {v} установлена не полностью.", "SMP {v} is not fully installed.");
         let m = Self::manifest(&dir).ok_or_else(broken)?;
         if Version::parse(&m.version) != Some(v) {
             return Err(broken());
@@ -291,46 +292,46 @@ impl Store {
     /// index entry, unpacks it next to the other versions and only then makes it visible.
     pub fn install(&self, v: Version, release: &Release, mut archive: impl Read, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
         if self.marker(v).exists() {
-            return Err(format!("SMP {v} ожидает удаления. Перезапустите лаунчер и повторите установку."));
+            return Err(trf!("SMP {v} ожидает удаления. Перезапустите лаунчер и повторите установку.", "SMP {v} is waiting to be removed. Restart the launcher and install it again."));
         }
-        fs::create_dir_all(&self.root).map_err(|e| format!("Нет доступа к папке версий SMP: {e}"))?;
+        fs::create_dir_all(&self.root).map_err(|e| trf!("Нет доступа к папке версий SMP: {e}", "No access to the SMP versions folder: {e}"))?;
         let zip_path = self.root.join(format!(".download-{v}.zip"));
         let staging = self.root.join(format!(".staging-{v}"));
         let result = (|| {
-            let mut file = fs::File::create(&zip_path).map_err(|e| format!("Не удалось сохранить SMP {v}: {e}"))?;
+            let mut file = fs::File::create(&zip_path).map_err(|e| trf!("Не удалось сохранить SMP {v}: {e}", "Could not save SMP {v}: {e}"))?;
             let mut hash = Sha256::new();
             let mut buf = vec![0u8; 1 << 16];
             let mut done = 0u64;
             loop {
-                let n = archive.read(&mut buf).map_err(|e| format!("Загрузка SMP {v} прервалась: {e}"))?;
+                let n = archive.read(&mut buf).map_err(|e| trf!("Загрузка SMP {v} прервалась: {e}", "The SMP {v} download was interrupted: {e}"))?;
                 if n == 0 {
                     break;
                 }
                 done += n as u64;
                 if done > release.size {
-                    return Err(format!("Архив SMP {v} больше заявленного в каталоге."));
+                    return Err(trf!("Архив SMP {v} больше заявленного в каталоге.", "The SMP {v} archive is larger than the catalog says."));
                 }
                 hash.update(&buf[..n]);
-                file.write_all(&buf[..n]).map_err(|e| format!("Не удалось сохранить SMP {v}: {e}"))?;
+                file.write_all(&buf[..n]).map_err(|e| trf!("Не удалось сохранить SMP {v}: {e}", "Could not save SMP {v}: {e}"))?;
                 progress(done, release.size);
             }
             file.flush().map_err(|e| e.to_string())?;
             drop(file);
             if done != release.size || hex(&hash.finalize()) != release.sha256 {
-                return Err(format!("Архив SMP {v} не совпадает с каталогом версий: файл повреждён или подменён."));
+                return Err(trf!("Архив SMP {v} не совпадает с каталогом версий: файл повреждён или подменён.", "The SMP {v} archive does not match the version catalog: the file is damaged or replaced."));
             }
             let _ = fs::remove_dir_all(&staging);
-            unpack(&zip_path, &staging).map_err(|e| format!("Не удалось распаковать SMP {v}: {e}"))?;
-            let m = Self::manifest(&staging).ok_or_else(|| format!("В архиве SMP {v} нет {MANIFEST}."))?;
+            unpack(&zip_path, &staging).map_err(|e| trf!("Не удалось распаковать SMP {v}: {e}", "Could not unpack SMP {v}: {e}"))?;
+            let m = Self::manifest(&staging).ok_or_else(|| trf!("В архиве SMP {v} нет {MANIFEST}.", "The SMP {v} archive has no {MANIFEST}."))?;
             if Version::parse(&m.version) != Some(v) {
-                return Err(format!("Архив SMP {v} содержит версию {}.", m.version));
+                return Err(trf!("Архив SMP {v} содержит версию {}.", "The SMP {v} archive contains version {}.", m.version));
             }
             Self::service_in(staging.clone(), v)?;
             let target = self.dir(v);
             if target.exists() {
-                fs::remove_dir_all(&target).map_err(|e| format!("Старая копия SMP {v} занята: {e}"))?;
+                fs::remove_dir_all(&target).map_err(|e| trf!("Старая копия SMP {v} занята: {e}", "The old copy of SMP {v} is in use: {e}"))?;
             }
-            fs::rename(&staging, &target).map_err(|e| format!("Не удалось установить SMP {v}: {e}"))?;
+            fs::rename(&staging, &target).map_err(|e| trf!("Не удалось установить SMP {v}: {e}", "Could not install SMP {v}: {e}"))?;
             Ok(())
         })();
         let _ = fs::remove_file(&zip_path);
@@ -351,7 +352,7 @@ impl Store {
             let id = id.trim();
             if id.len() == 16 && id.bytes().all(|b| b.is_ascii_hexdigit()) {
                 fs::write(self.root.join(format!(".omit-bundle-{id}")), b"")
-                    .map_err(|e| format!("Не удалось сохранить выбор версии: {e}"))?;
+                    .map_err(|e| trf!("Не удалось сохранить выбор версии: {e}", "Could not save the version choice: {e}"))?;
             }
         }
         for attempt in 0..10 {
@@ -362,7 +363,7 @@ impl Store {
                 Err(_) => {}
             }
         }
-        fs::write(self.marker(v), b"").map_err(|e| format!("Не удалось удалить SMP {v}: {e}"))?;
+        fs::write(self.marker(v), b"").map_err(|e| trf!("Не удалось удалить SMP {v}: {e}", "Could not remove SMP {v}: {e}"))?;
         Ok(false)
     }
 
@@ -388,7 +389,7 @@ fn unpack(zip_path: &Path, to: &Path) -> io::Result<()> {
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(io::Error::other)?;
         // enclosed_name rejects absolute paths and `..`: nothing lands outside the folder.
-        let name = entry.enclosed_name().ok_or_else(|| io::Error::other("недопустимый путь в архиве"))?;
+        let name = entry.enclosed_name().ok_or_else(|| io::Error::other(tr!("недопустимый путь в архиве", "invalid path in the archive")))?;
         let path = to.join(name);
         if entry.is_dir() {
             fs::create_dir_all(&path)?;
@@ -425,12 +426,12 @@ fn fetch(url: &str, limit: u64) -> Result<Vec<u8>, String> {
 impl Source {
     pub fn index(&self) -> Result<Index, String> {
         if self.keys.is_empty() {
-            return Err("В лаунчер не встроен ключ подписи версий SMP: загрузка версий отключена.".into());
+            return Err(tr!("В лаунчер не встроен ключ подписи версий SMP: загрузка версий отключена.", "This launcher has no SMP release signing key: version downloads are off.").into());
         }
         if !allowed_url(&self.url) {
-            return Err("Адрес каталога версий SMP должен начинаться с https://.".into());
+            return Err(tr!("Адрес каталога версий SMP должен начинаться с https://.", "The SMP version catalog address must start with https://.").into());
         }
-        let unreachable = |e: String| format!("Каталог версий SMP недоступен: {e}");
+        let unreachable = |e: String| trf!("Каталог версий SMP недоступен: {e}", "The SMP version catalog is unavailable: {e}");
         let json = fetch(&self.url, INDEX_LIMIT).map_err(unreachable)?;
         let sig = fetch(&format!("{}.sig", self.url), SIGNATURE_LIMIT).map_err(unreachable)?;
         Index::verify(&json, &String::from_utf8_lossy(&sig), &self.keys)
@@ -438,7 +439,7 @@ impl Source {
 
     /// The archive body, read by `Store::install` (which enforces the size).
     pub fn download(&self, release: &Release) -> Result<impl Read + use<>, String> {
-        let response = agent().get(&release.url).call().map_err(|e| format!("Не удалось скачать SMP {}: {e}", release.version))?;
+        let response = agent().get(&release.url).call().map_err(|e| trf!("Не удалось скачать SMP {}: {e}", "Could not download SMP {}: {e}", release.version))?;
         Ok(response.into_body().into_with_config().limit(release.size + 1).reader())
     }
 }

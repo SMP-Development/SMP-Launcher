@@ -12,7 +12,8 @@ Choose Leonida RP in Hosted. The launcher checks the server version, starts the 
 
 SMP starts the game with a separate multiplayer save directory. It seeds its own slot on every connection. Story progress and autosaves stay in the player's single-player profile. On the first launch, the game may show the Rockstar terms.
 
-The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. When only the gamemode panels changed, `toolsefresh-player-ui.ps1` rebuilds `dist/SMP.exe` with `../absolute-rp/ui` as its `server-ui` and keeps the rest of the bundle unchanged (needs only the .NET Framework 4 compiler that ships with Windows). The commands below launch the development UI.
+The current Windows client is stored in [dist/SMP.exe](dist/SMP.exe) via Git LFS. From the prepared SMP workspace, run `.\SMP\Build-Release.ps1` to build the client and server. After both pass a clean-profile check, the command writes `outputs/SMP-Client.exe` and `outputs/SMP-Server.exe` and updates each repository’s `dist` copy. When only the gamemode panels changed, `tools
+efresh-player-ui.ps1` rebuilds `dist/SMP.exe` with `../absolute-rp/ui` as its `server-ui` and keeps the rest of the bundle unchanged (needs only the .NET Framework 4 compiler that ships with Windows). The commands below launch the development UI.
 
 SMP server browser in Rust ([Tauri 2](https://tauri.app)) styled after the site
 Leonida RP: night on Ocean Drive, pink neon, turquoise, sunset over Vice City.
@@ -29,11 +30,19 @@ The favorites database uses the same SQLite schema, so the old database opens as
 
 ## Runtime selection
 
-The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. The portable client includes cool_fox (the default), VIctory-Hydra, Darner (formerly VIctory-NVIDIA), Kemerd's Broadside-RT (formerly VIctory-NVIDIA-RT) and Project Neptune VI. Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
+The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. The portable client includes cool_fox (the default), VIctory-Hydra, Darner (formerly VIctory-NVIDIA), Kemerd's Broadside-RT (formerly VIctory-NVIDIA-RT), Project Neptune VI and larp (gamingwithhomie/larp). Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
 
 ## Game resolution
 
 Use the game resolution selector above Connect. The launcher saves the selection on this PC. The profile option keeps the existing VIctory settings. The bundled CoolFox runtime supports 1280×720, 1664×936, 1920×1080, 2560×1440 and 3840×2160 output. The two lower presets render the scene at 640×360 or 960×540 and upscale to 1280×720 for display. Explicit native presets use full render scale. A change takes effect on the next game launch.
+
+## Language
+
+The launcher speaks Russian when the Windows display language is Russian and English otherwise.
+Set `SMP_LANG=ru` or `SMP_LANG=en` to override the detection. The launcher starts the SMP service
+with `SMP_LANG` set to the same language, so an SMP version that knows the variable shows its game
+interface in that language too; older versions ignore it. The window strings are in `ui/i18n.js`,
+the launcher's own messages are `tr!`/`trf!` pairs (`src/i18n.rs`).
 
 ## Build and Run
 
@@ -204,9 +213,10 @@ Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
 | `src/backend.rs` | mock and communication with the SMP service, one service per SMP version |
 | `src/versions.rs` | SMP versions: signed release index, choosing, downloading and installing a version |
 | `src/bin/smp-release.rs` | release tool for the SMP owner: pack, add, remove, sign |
+| `src/i18n.rs` | interface language: detection, `SMP_LANG`, Russian and English message pairs |
 | `src/address.rs` | IP and port parsing (like `addresses.py`) |
 | `src/store.rs` | favorites and settings in SQLite |
-| `ui/` | layout, styles, and window logic; `skyline.svg` is from the site |
+| `ui/` | layout, styles, and window logic (`i18n.js`: Russian and English strings); `skyline.svg` is from the site |
 | `bridge/` | bridge for the Python backend, mock service, and tests |
 | `tools/make_icons.py` | draws `icons/` (Pillow required) |
 | `tools/PortableLauncher.cs` | the `SMP.exe` wrapper: unpacks the bundled version and starts the launcher |

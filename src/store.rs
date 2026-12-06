@@ -1,6 +1,7 @@
 //! Favorites and settings in SQLite. The schema matches the old Tk launcher,
 //! so its database opens without data migration.
 
+use crate::i18n::trf;
 use rusqlite::{params, Connection, OptionalExtension};
 use std::path::Path;
 
@@ -18,13 +19,13 @@ const SCHEMA: &str = "
 ";
 
 fn err(e: rusqlite::Error) -> String {
-    format!("Ошибка базы настроек: {e}")
+    trf!("Ошибка базы настроек: {e}", "Settings database error: {e}")
 }
 
 impl Store {
     pub fn open(path: &Path) -> Result<Self, String> {
         if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir).map_err(|e| format!("Не удалось создать {}: {e}", dir.display()))?;
+            std::fs::create_dir_all(dir).map_err(|e| trf!("Не удалось создать {}: {e}", "Could not create {}: {e}", dir.display()))?;
         }
         Self::init(Connection::open(path).map_err(err)?)
     }

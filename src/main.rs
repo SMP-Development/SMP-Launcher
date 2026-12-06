@@ -5,10 +5,12 @@
 
 mod address;
 mod backend;
+mod i18n;
 mod store;
 mod versions;
 
 use address::endpoint;
+use i18n::{tr, trf};
 use backend::{Backend, Bridge, Catalog, Hooks, VersionAction, VersionInventory, Versions};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -42,8 +44,8 @@ impl Shared {
     fn begin(&self, next: Activity) -> Result<(), String> {
         let mut current = self.activity.lock().unwrap();
         match *current {
-            Activity::Game => Err("Дождитесь завершения игры.".into()),
-            Activity::ChangingVersions => Err("Дождитесь завершения операции с версиями SMP.".into()),
+            Activity::Game => Err(tr!("Дождитесь завершения игры.", "Wait until the game ends.").into()),
+            Activity::ChangingVersions => Err(tr!("Дождитесь завершения операции с версиями SMP.", "Wait until the SMP version change finishes.").into()),
             Activity::Idle => { *current = next; Ok(()) }
         }
     }
@@ -106,8 +108,8 @@ impl Shared {
                 }
                 let message = match (code, error) {
                     (_, Some(e)) => e,
-                    (0, None) => "Сеанс завершён.".into(),
-                    (c, None) => format!("Ошибка запуска ({c}). Журнал: {}", log_path().display()),
+                    (0, None) => tr!("Сеанс завершён.", "Session ended.").into(),
+                    (c, None) => trf!("Ошибка запуска ({c}). Журнал: {}", "Launch failed ({c}). Log: {}", log_path().display()),
                 };
                 if let Some(app) = exit.app.get() {
                     let _ = app.emit("game-exited", Exited { code, message });
@@ -136,6 +138,8 @@ struct Init {
     version: &'static str,
     /// Installed SMP versions, newest first.
     smp: Vec<String>,
+    /// Interface language: "ru" or "en".
+    lang: &'static str,
 }
 
 #[tauri::command]
@@ -152,6 +156,7 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
         demo: state.demo,
         version: env!("CARGO_PKG_VERSION"),
         smp: state.backend.installed(),
+        lang: i18n::code(),
     })
 }
 
@@ -214,19 +219,19 @@ fn save_nickname(state: State<Launcher>, nickname: String) -> Result<(), String>
 const RESOLUTIONS: &[&str] = &["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"];
 
 fn valid_project(project: &str) -> bool {
-    matches!(project, "cool_fox" | "hydra" | "darner" | "kemerd" | "neptune")
+    matches!(project, "cool_fox" | "hydra" | "darner" | "kemerd" | "neptune" | "larp")
 }
 
 #[tauri::command]
 fn save_project(state: State<Launcher>, project: String) -> Result<(), String> {
-    if !valid_project(&project) { return Err("Неизвестный загрузчик".into()); }
+    if !valid_project(&project) { return Err(tr!("Неизвестный загрузчик", "Unknown game loader").into()); }
     state.store.lock().unwrap().save("project", &project)
 }
 
 #[tauri::command]
 fn save_resolution(state: State<Launcher>, resolution: String) -> Result<(), String> {
     if !RESOLUTIONS.contains(&resolution.as_str()) {
-        return Err("Выберите разрешение из списка.".into());
+        return Err(tr!("Выберите разрешение из списка.", "Choose a resolution from the list.").into());
     }
     state.store.lock().unwrap().save("resolution", &resolution)
 }
@@ -236,10 +241,10 @@ fn notice() -> &'static str {
     NOTICE
 }
 
-/// Ответ формы входа. `None` — игрок закрыл форму. Пароль только передаётся дальше.
+/// Answer to the sign-in form. `None` means the player closed it. The password is only passed on.
 #[tauri::command]
 fn answer_credentials(state: State<Launcher>, id: u64, password: Option<String>, gender: u8) -> Result<(), String> {
-    let tx = state.shared.prompts.lock().unwrap().remove(&id).ok_or("Форма входа уже закрыта")?;
+    let tx = state.shared.prompts.lock().unwrap().remove(&id).ok_or(tr!("Форма входа уже закрыта", "The sign-in form is already closed"))?;
     let _ = tx.send(password.map(|p| (p, gender)));
     Ok(())
 }
@@ -252,17 +257,17 @@ fn has_tls(dir: &str) -> bool {
     TLS_FILES.iter().all(|f| Path::new(dir).join(f).is_file())
 }
 
-/// `Ok(None)` — игрок отменил выбор папки приглашения, ничего не запущено.
+/// `Ok(None)`: the player cancelled the invitation folder choice and nothing was started.
 #[tauri::command]
 async fn connect(state: State<'_, Launcher>, address: String, nickname: String, resolution: Option<String>, project: Option<String>) -> Result<Option<String>, String> {
     let ep = endpoint(&address)?;
     let nickname = nickname.trim().to_owned();
     if !valid_nickname(&nickname) {
-        return Err("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.".into());
+        return Err(tr!("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.", "Enter a nickname of 3–24 letters, digits, spaces or underscores.").into());
     }
     match state.catalog.lock().unwrap().as_ref() {
-        Some(catalog) if catalog.banned(&ep.address) => return Err("Этот сервер заблокирован в каталоге SMP.".into()),
-        None if !ep.ip.is_loopback() => return Err("Каталог SMP недоступен, действующей копии нет. Можно подключиться к локальному серверу.".into()),
+        Some(catalog) if catalog.banned(&ep.address) => return Err(tr!("Этот сервер заблокирован в каталоге SMP.", "This server is banned in the SMP catalog.").into()),
+        None if !ep.ip.is_loopback() => return Err(tr!("Каталог SMP недоступен, действующей копии нет. Можно подключиться к локальному серверу.", "The SMP catalog is unavailable and there is no valid copy. You can still join a local server.").into()),
         _ => {}
     }
     let public = std::env::var("SMP_PUBLIC_ENDPOINT").as_deref() == Ok(ep.address.as_str());
@@ -274,12 +279,12 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
         })
     };
     let project = project.or_else(|| state.store.lock().unwrap().setting("project")).unwrap_or_else(|| "cool_fox".into());
-    if !valid_project(&project) { return Err("Неизвестный проект запуска".into()); }
+    if !valid_project(&project) { return Err(tr!("Неизвестный проект запуска", "Unknown game loader").into()); }
     let resolution = {
         let store = state.store.lock().unwrap();
         let selected = resolution.or_else(|| store.setting("resolution")).unwrap_or_else(|| "profile".into());
         if !RESOLUTIONS.contains(&selected.as_str()) {
-            return Err("Выберите разрешение из списка.".into());
+            return Err(tr!("Выберите разрешение из списка.", "Choose a resolution from the list.").into());
         }
         store.save("nickname", &nickname)?;
         store.save("resolution", &selected)?;
@@ -307,8 +312,8 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
             state.shared.finish(Activity::Game);
             Err(e)
         }
-        Ok(Some(notice)) => Ok(Some(format!("Подключение к {} · {notice}", ep.address))),
-        Ok(None) => Ok(Some(format!("Подключение к {}…", ep.address))),
+        Ok(Some(notice)) => Ok(Some(trf!("Подключение к {} · {notice}", "Connecting to {} · {notice}", ep.address))),
+        Ok(None) => Ok(Some(trf!("Подключение к {}…", "Connecting to {}…", ep.address))),
     }
 }
 
@@ -320,13 +325,13 @@ struct Options {
     database: Option<PathBuf>,
 }
 
-const USAGE: &str = "smp-launcher [--database ПУТЬ] [--versions ПАПКА [--releases URL] [--release-key HEX]…]
-             [--host ПРОГРАММА [АРГУМЕНТЫ…]]
+const USAGE: &str = "smp-launcher [--database PATH] [--versions FOLDER [--releases URL] [--release-key HEX]...]
+             [--host PROGRAM [ARGUMENTS...]]
 
-Без --host и --versions открывается макет: серверы-образцы, без сети и игры.
---versions: папка установленных версий SMP; нужная серверу версия скачивается
-  из подписанного каталога --releases (releases.json и releases.json.sig).
---host запускает одну службу SMP; всё после него — её команда.";
+Without --host and --versions the launcher opens a mockup: sample servers, no network, no game.
+--versions: folder of installed SMP versions; the version a server needs is downloaded
+  from the signed index --releases (releases.json and releases.json.sig).
+--host starts one SMP service; everything after it is its command line.";
 
 fn options() -> Result<Options, String> {
     let mut args = std::env::args().skip(1);
@@ -349,6 +354,7 @@ fn options() -> Result<Options, String> {
 }
 
 fn main() {
+    i18n::set_english(i18n::detect());
     let opts = options().unwrap_or_else(|usage| {
         rfd::MessageDialog::new().set_title("SMP Launcher").set_description(usage).show();
         std::process::exit(2)
@@ -372,14 +378,14 @@ fn main() {
             Ok::<_, std::io::Error>(lock)
         }).transpose().unwrap_or_else(|e| {
             rfd::MessageDialog::new().set_title("SMP Launcher")
-                .set_description(format!("Не удалось открыть хранилище версий. Закройте другие окна SMP и повторите. {e}")).show();
+                .set_description(trf!("Не удалось открыть хранилище версий. Закройте другие окна SMP и повторите. {e}", "Could not open the SMP versions folder. Close other SMP windows and try again. {e}")).show();
             std::process::exit(1)
         });
     let backend = match (opts.host, opts.versions) {
         (Some((program, args)), _) => Backend::Bridge(Bridge::new(program, args, shared.hooks())),
         (None, Some(root)) => {
             let keys = RELEASE_KEYS.unwrap_or("").split(',').map(str::to_owned).chain(opts.keys).filter(|k| !k.trim().is_empty());
-            let keys = keys.map(|k| versions::key(&k).ok_or(format!("Неверный ключ подписи версий SMP: {k}"))).collect::<Result<Vec<_>, _>>();
+            let keys = keys.map(|k| versions::key(&k).ok_or(trf!("Неверный ключ подписи версий SMP: {k}", "Invalid SMP release signing key: {k}"))).collect::<Result<Vec<_>, _>>();
             let keys = keys.unwrap_or_else(|e| {
                 rfd::MessageDialog::new().set_title("SMP Launcher").set_description(&e).show();
                 std::process::exit(2)
@@ -418,10 +424,12 @@ fn main() {
         .manage(launcher)
         .setup(move |app| {
             let _ = shared.app.set(app.handle().clone());
-            if demo {
-                if let Some(w) = app.get_webview_window("main") {
-                    let _ = w.set_title("SMP — макет интерфейса, без подключения");
-                }
+            if let Some(w) = app.get_webview_window("main") {
+                let title = match demo {
+                    true => tr!("SMP — макет интерфейса, без подключения", "SMP — interface mockup, offline"),
+                    false => tr!("SMP — серверы", "SMP — servers"),
+                };
+                let _ = w.set_title(title);
             }
             Ok(())
         })
@@ -430,7 +438,7 @@ fn main() {
             answer_credentials, connect, version_inventory, change_version
         ])
         .run(tauri::generate_context!())
-        .expect("не удалось открыть окно SMP Launcher");
+        .expect(tr!("не удалось открыть окно SMP Launcher", "could not open the SMP Launcher window"));
 }
 
 #[cfg(test)]

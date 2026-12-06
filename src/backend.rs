@@ -4,6 +4,7 @@
 //! Without `--host`, a mock is used. With `--versions`, every SMP version installed side by side
 //! brings its own service, and the launcher starts the one the server needs (see versions.rs).
 
+use crate::i18n::{tr, trf};
 use crate::address::endpoint;
 use crate::versions::{plan, Index, Line, Plan, Source, Store, Version};
 use serde::{Deserialize, Serialize};
@@ -109,9 +110,9 @@ impl Backend {
                 thread::sleep(Duration::from_millis(250));
                 Catalog::from_value(&json!({
                     "hosted": [
-                        {"address": "127.0.0.1:7777", "name": "Leonida RP · макет"},
-                        {"address": "127.0.0.1:7778", "name": "Тестовый сервер · макет"},
-                        {"address": "127.0.0.1:7779", "name": "Закрытый сервер · макет"},
+                        {"address": "127.0.0.1:7777", "name": tr!("Leonida RP · макет", "Leonida RP · mockup")},
+                        {"address": "127.0.0.1:7778", "name": tr!("Тестовый сервер · макет", "Test server · mockup")},
+                        {"address": "127.0.0.1:7779", "name": tr!("Закрытый сервер · макет", "Closed server · mockup")},
                     ],
                     "bans": [{"address": "127.0.0.1:7779"}],
                 }))
@@ -135,8 +136,8 @@ impl Backend {
     pub fn versions(&self) -> Result<&Versions, String> {
         match self {
             Backend::Versions(v) => Ok(v),
-            Backend::Demo(_) => Err("В макете версии SMP не устанавливаются.".into()),
-            Backend::Bridge(_) => Err("Лаунчер запущен с внешней службой SMP. Папка версий не задана.".into()),
+            Backend::Demo(_) => Err(tr!("В макете версии SMP не устанавливаются.", "The mockup does not install SMP versions.").into()),
+            Backend::Bridge(_) => Err(tr!("Лаунчер запущен с внешней службой SMP. Папка версий не задана.", "The launcher runs with an external SMP service. No versions folder is set.").into()),
         }
     }
 
@@ -240,7 +241,7 @@ impl Versions {
     }
 
     fn source(&self) -> Result<&Source, String> {
-        self.source.as_ref().ok_or_else(|| "Онлайн-каталог версий SMP не настроен.".to_owned())
+        self.source.as_ref().ok_or_else(|| tr!("Онлайн-каталог версий SMP не настроен.", "The online SMP version catalog is not configured.").to_owned())
     }
 
     pub fn inventory(&self) -> VersionInventory {
@@ -259,15 +260,15 @@ impl Versions {
     }
 
     fn install_release(&self, source: &Source, index: &Index, v: Version, progress: &dyn Fn(String)) -> Result<(), String> {
-        let entry = index.get(v).ok_or_else(|| format!("SMP {v} отсутствует в подписанном каталоге."))?;
-        progress(format!("Загрузка SMP {v}…"));
+        let entry = index.get(v).ok_or_else(|| trf!("SMP {v} отсутствует в подписанном каталоге.", "SMP {v} is not in the signed catalog."))?;
+        progress(trf!("Загрузка SMP {v}…", "Downloading SMP {v}…"));
         let body = source.download(entry)?;
         let mut last = u64::MAX;
         self.store.install(v, entry, body, &mut |done, total| {
             let percent = done * 100 / total.max(1);
             if percent != last {
                 last = percent;
-                progress(format!("Загрузка SMP {v}… {percent}%"));
+                progress(trf!("Загрузка SMP {v}… {percent}%", "Downloading SMP {v}… {percent}%"));
             }
         })
     }
@@ -279,39 +280,39 @@ impl Versions {
         }
         drop(active);
         match self.store.remove(v)? {
-            true => Ok(format!("SMP {v} удалена")),
-            false => Ok(format!("SMP {v} будет удалена при следующем запуске")),
+            true => Ok(trf!("SMP {v} удалена", "SMP {v} removed")),
+            false => Ok(trf!("SMP {v} будет удалена при следующем запуске", "SMP {v} will be removed at the next start")),
         }
     }
 
     pub fn change(&self, action: VersionAction, version: &str, progress: &dyn Fn(String)) -> Result<String, String> {
         let _guard = self.installing.lock().unwrap();
-        let v = Version::parse(version).ok_or("Некорректная версия SMP.")?;
+        let v = Version::parse(version).ok_or(tr!("Некорректная версия SMP.", "Invalid SMP version."))?;
         let installed = self.store.installed();
         if matches!(action, VersionAction::Remove | VersionAction::Update) && !installed.contains(&v) {
-            return Err(format!("SMP {v} не установлена."));
+            return Err(trf!("SMP {v} не установлена.", "SMP {v} is not installed."));
         }
         match action {
             VersionAction::Restore => {
                 let (_, id) = self.bundle.as_ref().filter(|(bundled, _)| *bundled == v)
-                    .ok_or("Этой версии нет в комплекте SMP.exe.")?;
+                    .ok_or(tr!("Этой версии нет в комплекте SMP.exe.", "SMP.exe does not bundle this version."))?;
                 self.store.restore_bundle_on_restart(id)?;
-                Ok(format!("Закройте лаунчер и снова откройте SMP.exe, чтобы установить SMP {v} из комплекта."))
+                Ok(trf!("Закройте лаунчер и снова откройте SMP.exe, чтобы установить SMP {v} из комплекта.", "Close the launcher and open SMP.exe again to install the bundled SMP {v}."))
             }
             VersionAction::Remove => self.remove(v),
-            VersionAction::Install if installed.contains(&v) => Ok(format!("SMP {v} уже установлена.")),
+            VersionAction::Install if installed.contains(&v) => Ok(trf!("SMP {v} уже установлена.", "SMP {v} is already installed.")),
             VersionAction::Install | VersionAction::Update => {
                 let source = self.source()?;
                 let index = source.index()?;
                 if matches!(action, VersionAction::Update) {
-                    let next = index.newest(v.line(), Some(v)).ok_or_else(|| format!("Для SMP {v} нет более новой версии в ветке {}.", v.line()))?;
+                    let next = index.newest(v.line(), Some(v)).ok_or_else(|| trf!("Для SMP {v} нет более новой версии в ветке {}.", "There is no newer version than SMP {v} in the {} line.", v.line()))?;
                     if !installed.contains(&next) {
                         self.install_release(source, &index, next, progress)?;
                     }
-                    Ok(format!("Установлена SMP {next}. {}", self.remove(v).unwrap_or_else(|e| e)))
+                    Ok(trf!("Установлена SMP {next}. {}", "Installed SMP {next}. {}", self.remove(v).unwrap_or_else(|e| e)))
                 } else {
                     self.install_release(source, &index, v, progress)?;
-                    Ok(format!("Установлена SMP {v}."))
+                    Ok(trf!("Установлена SMP {v}.", "Installed SMP {v}."))
                 }
             }
         }
@@ -342,7 +343,7 @@ impl Versions {
         if let Some((_, b)) = self.active.lock().unwrap().as_ref() {
             return Ok(b.clone());
         }
-        let newest = *self.store.installed().first().ok_or("Не установлена ни одна версия SMP.")?;
+        let newest = *self.store.installed().first().ok_or(tr!("Не установлена ни одна версия SMP.", "No SMP version is installed."))?;
         self.bridge(newest)
     }
 
@@ -355,31 +356,31 @@ impl Versions {
 
     fn prepare(&self, host: &str, port: u16, line: Option<Line>, progress: &dyn Fn(String)) -> Result<(Arc<Bridge>, String), String> {
         let _one = self.installing.lock().unwrap();
-        progress("Проверка версии SMP…".into());
+        progress(tr!("Проверка версии SMP…", "Checking the SMP version…").into());
         let installed = self.store.installed();
         let Some(line) = line.or_else(|| self.probe(host, port)) else {
-            let newest = *installed.first().ok_or("Не установлена ни одна версия SMP.")?;
-            return Ok((self.bridge(newest)?, format!("Сервер не сообщил версию SMP: запуск на SMP {newest}.")));
+            let newest = *installed.first().ok_or(tr!("Не установлена ни одна версия SMP.", "No SMP version is installed."))?;
+            return Ok((self.bridge(newest)?, trf!("Сервер не сообщил версию SMP: запуск на SMP {newest}.", "The server did not report its SMP version: starting SMP {newest}.")));
         };
         // Without a configured index only installed versions play (a build without downloads).
         let index = self.source.as_ref().map(Source::index);
         let failed = index.as_ref().and_then(|r| r.as_ref().err()).cloned();
         let (version, notice) = match plan(line, &installed, index.as_ref().and_then(|r| r.as_ref().ok())) {
             Plan::Use(v) => (v, format!("SMP {v}")),
-            Plan::UseRevoked(v) => (v, format!("SMP {v} убрана с сайта SMP, а исправленной версии {line} ещё нет: игра на прежней версии.")),
+            Plan::UseRevoked(v) => (v, trf!("SMP {v} убрана с сайта SMP, а исправленной версии {line} ещё нет: игра на прежней версии.", "SMP {v} was withdrawn from the SMP site and no fixed {line} version exists yet: playing on the installed one.")),
             Plan::UseOffline(v) => (v, failed.map_or(format!("SMP {v}"), |e| format!("SMP {v} · {e}"))),
             Plan::Missing => {
                 return Err(match (failed, &self.source) {
-                    (Some(e), _) => format!("Серверу нужна SMP {line}, а скачать её не удалось: {e}"),
-                    (None, Some(_)) => format!("Серверу нужна SMP {line}, но её нет на сайте SMP."),
-                    (None, None) => format!("Серверу нужна SMP {line}, а она не установлена."),
+                    (Some(e), _) => trf!("Серверу нужна SMP {line}, а скачать её не удалось: {e}", "The server needs SMP {line}, but the download failed: {e}"),
+                    (None, Some(_)) => trf!("Серверу нужна SMP {line}, но её нет на сайте SMP.", "The server needs SMP {line}, but the SMP site does not offer it."),
+                    (None, None) => trf!("Серверу нужна SMP {line}, а она не установлена.", "The server needs SMP {line}, which is not installed."),
                 })
             }
             Plan::Install { release, replace } => {
                 let source = self.source.as_ref().expect("an install plan needs an index");
                 let index = index.and_then(Result::ok).expect("an install plan needs an index");
                 self.install_release(source, &index, release, progress)?;
-                let mut notice = format!("Установлена SMP {release}");
+                let mut notice = trf!("Установлена SMP {release}", "Installed SMP {release}");
                 if let Some(old) = replace {
                     notice += &format!(", {}", self.remove(old).unwrap_or_else(|e| e));
                 }
@@ -415,7 +416,7 @@ fn send(stdin: &Mutex<ChildStdin>, msg: &Value) -> Result<(), String> {
     let mut line = serde_json::to_vec(msg).map_err(|e| e.to_string())?;
     line.push(b'\n');
     let mut w = stdin.lock().unwrap();
-    w.write_all(&line).and_then(|_| w.flush()).map_err(|_| "Служба SMP не принимает запросы".to_string())
+    w.write_all(&line).and_then(|_| w.flush()).map_err(|_| tr!("Служба SMP не принимает запросы", "The SMP service does not accept requests").to_string())
 }
 
 impl Bridge {
@@ -437,12 +438,14 @@ impl Bridge {
             cmd.current_dir(dir);
         }
         cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
+        // SMP versions that know SMP_LANG show the game interface in the launcher's language.
+        cmd.env("SMP_LANG", crate::i18n::code());
         #[cfg(windows)]
         {
             use std::os::windows::process::CommandExt;
             cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: no black console window
         }
-        let mut child = cmd.spawn().map_err(|e| format!("Не удалось запустить службу SMP ({}): {e}", self.program))?;
+        let mut child = cmd.spawn().map_err(|e| trf!("Не удалось запустить службу SMP ({}): {e}", "Could not start the SMP service ({}): {e}", self.program))?;
         let stdin = Arc::new(Mutex::new(child.stdin.take().unwrap()));
         let stdout = child.stdout.take().unwrap();
         let alive = Arc::new(AtomicBool::new(true));
@@ -457,10 +460,10 @@ impl Bridge {
             }
             flag.store(false, Ordering::SeqCst);
             for (_, tx) in pending.lock().unwrap().drain() {
-                let _ = tx.send(Err("Служба SMP завершилась".into()));
+                let _ = tx.send(Err(tr!("Служба SMP завершилась", "The SMP service exited").into()));
             }
             if !quiet.load(Ordering::SeqCst) {
-                (hooks.exit)(-1, Some("Служба SMP завершилась во время сеанса".into()));
+                (hooks.exit)(-1, Some(tr!("Служба SMP завершилась во время сеанса", "The SMP service exited during the session").into()));
             }
         });
         Ok(Conn { child, stdin, alive, stopping })
@@ -487,8 +490,8 @@ impl Bridge {
             }
         }
         let answer = match timeout {
-            Some(t) => rx.recv_timeout(t).map_err(|_| "Служба SMP не ответила".to_string()),
-            None => rx.recv().map_err(|_| "Служба SMP завершилась".to_string()),
+            Some(t) => rx.recv_timeout(t).map_err(|_| tr!("Служба SMP не ответила", "The SMP service did not answer").to_string()),
+            None => rx.recv().map_err(|_| tr!("Служба SMP завершилась", "The SMP service exited").to_string()),
         };
         self.pending.lock().unwrap().remove(&id);
         answer?
@@ -510,8 +513,8 @@ fn dispatch(msg: Value, pending: &Pending, hooks: &Hooks, writer: &Arc<Mutex<Chi
         if let Some(tx) = pending.lock().unwrap().remove(&id) {
             let result = match (msg.get("ok"), msg.get("error")) {
                 (Some(ok), _) => Ok(ok.clone()),
-                (_, Some(e)) => Err(e.as_str().unwrap_or("Ошибка службы SMP").to_owned()),
-                _ => Err("Служба SMP прислала неверный ответ".into()),
+                (_, Some(e)) => Err(e.as_str().unwrap_or(tr!("Ошибка службы SMP", "SMP service error")).to_owned()),
+                _ => Err(tr!("Служба SMP прислала неверный ответ", "The SMP service sent an invalid answer").into()),
             };
             let _ = tx.send(result);
         }

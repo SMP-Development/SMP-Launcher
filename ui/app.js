@@ -34,11 +34,11 @@ function rows() {
 
 function access(address) {
   if (!state.catalog && (/^127(?:\.\d{1,3}){3}:\d+$/.test(address) || /^\[::1\]:\d+$/.test(address))) {
-    return { text: "Локальный сервер", cls: "ok", sign: "LOCAL" };
+    return { text: t("access.local"), cls: "ok", sign: "LOCAL" };
   }
-  if (!state.catalog) return { text: "Нет каталога", cls: "unknown", sign: "NO LIST" };
-  if (state.catalog.bans.includes(address)) return { text: "Бан SMP", cls: "banned", sign: "BANNED" };
-  return { text: "Разрешён", cls: "ok", sign: "OPEN" };
+  if (!state.catalog) return { text: t("access.nocatalog"), cls: "unknown", sign: "NO LIST" };
+  if (state.catalog.bans.includes(address)) return { text: t("access.banned"), cls: "banned", sign: "BANNED" };
+  return { text: t("access.open"), cls: "ok", sign: "OPEN" };
 }
 
 function current() {
@@ -51,7 +51,7 @@ function setStatus(text, error = false) {
   $("status").classList.toggle("error", !!error);
 }
 
-const message = (e) => (typeof e === "string" ? e : (e && e.message) || "Неизвестная ошибка");
+const message = (e) => (typeof e === "string" ? e : (e && e.message) || t("error.unknown"));
 
 // "0.3" -> " · SMP 0.3": the SMP line the server requires, when the catalog says so.
 const line = (r) => (r.smp ? " · SMP " + r.smp : "");
@@ -61,10 +61,10 @@ async function refresh(keepStatus = false) {
   if (state.loading) return;
   state.loading = true;
   $("refresh").disabled = true;
-  if (!keepStatus) setStatus("Загрузка каталога…");
+  if (!keepStatus) setStatus(t("catalog.loading"));
   try {
     state.catalog = await invoke("listings");
-    if (!keepStatus) setStatus(state.catalog.hosted.length ? "" : "Платных размещений пока нет.");
+    if (!keepStatus) setStatus(state.catalog.hosted.length ? "" : t("catalog.empty"));
   } catch (e) {
     state.catalog = null;
     setStatus(message(e), true);
@@ -118,10 +118,10 @@ function render() {
   empty.hidden = data.length > 0;
   empty.textContent =
     state.tab === "favorites"
-      ? "Избранное пусто. Выберите сервер в Hosted и нажмите «В избранное» или добавьте его по IP."
+      ? t("empty.favorites")
       : state.catalog
-        ? "Платных размещений пока нет. Сервер можно добавить по IP — он появится в «Избранном»."
-        : state.loading ? "Загрузка каталога…" : "Каталог недоступен. Нажмите «Обновить».";
+        ? t("empty.hosted")
+        : state.loading ? t("catalog.loading") : t("empty.nocatalog");
 
   for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
     const on = tab.dataset.tab === state.tab;
@@ -131,7 +131,7 @@ function render() {
   list.setAttribute("aria-labelledby", "tab-" + state.tab);
 
   const sel = current();
-  $("favorite").textContent = state.tab === "favorites" ? "Убрать" : "В избранное";
+  $("favorite").textContent = state.tab === "favorites" ? t("favorite.remove") : t("favorite.add");
   $("favorite").disabled = !sel;
   const sign = $("sel-state");
   if (sel) {
@@ -141,15 +141,15 @@ function render() {
     sign.textContent = a.sign;
     sign.className = "vacancy-sign " + (a.cls === "ok" ? "open" : a.cls);
   } else {
-    $("sel-name").textContent = "Сервер не выбран";
-    $("sel-address").textContent = "Выберите сервер в списке справа.";
+    $("sel-name").textContent = t("sel.none");
+    $("sel-address").textContent = t("sel.hint");
     sign.textContent = "NO SIGNAL";
     sign.className = "vacancy-sign";
   }
   $("connect").disabled = state.playing || !sel;
   $("project").disabled = state.playing;
   $("resolution").disabled = state.playing;
-  $("connect").textContent = state.playing ? "В игре…" : "Подключиться";
+  $("connect").textContent = state.playing ? t("playing") : t("connect");
   if ($("versions-dialog").open) renderVersions();
 }
 
@@ -186,12 +186,12 @@ function renderVersions() {
       button.addEventListener("click", handler);
       row.append(button);
     };
-    if (update) addButton("update", "Обновить SMP " + version + " до " + update, () => changeVersion("update", version));
-    addButton("remove", "Удалить SMP " + version, () => {
+    if (update) addButton("update", t("versions.update", { version, update }), () => changeVersion("update", version));
+    addButton("remove", t("versions.remove", { version }), () => {
       state.removingVersion = version;
-      $("remove-version-title").textContent = "Удалить SMP " + version + "?";
+      $("remove-version-title").textContent = t("versions.remove.title", { version });
       $("remove-version-note").textContent = installed.length === 1
-        ? "Это последняя установленная версия. Чтобы снова играть, понадобится установить SMP." : "";
+        ? t("versions.remove.last") : "";
       $("remove-version-dialog").returnValue = "";
       $("remove-version-dialog").showModal();
     });
@@ -206,11 +206,11 @@ function renderVersions() {
   $("version-download").hidden = !available.length;
   $("install-version").disabled = blocked;
   $("version-source").textContent = data?.catalog_error || (data && !available.length
-    ? "В каталоге нет дополнительных версий." : "");
+    ? t("versions.catalog.empty") : "");
   const bundle = data?.bundled;
   $("restore-version").hidden = !bundle;
   $("restore-version").disabled = blocked;
-  $("restore-version").textContent = bundle ? "Вернуть SMP " + bundle + " из комплекта при перезапуске" : "";
+  $("restore-version").textContent = bundle ? t("versions.restore", { version: bundle }) : "";
 }
 
 function setVersionFooter(installed) {
@@ -225,11 +225,11 @@ async function loadVersions() {
 async function refreshVersions() {
   if (state.versionBusy) return;
   state.versionBusy = "refresh";
-  versionStatus("Проверка каталога версий…");
+  versionStatus(t("versions.checking"));
   renderVersions();
   try {
     await loadVersions();
-    versionStatus(state.playing ? "Изменить версии можно после завершения игры." : "");
+    versionStatus(state.playing ? t("versions.after.game") : "");
   } catch (e) {
     state.versions = null;
     versionStatus(message(e), true);
@@ -242,7 +242,7 @@ async function refreshVersions() {
 async function changeVersion(action, version) {
   if (state.playing || state.versionBusy || !version) return;
   state.versionBusy = "change";
-  versionStatus(action === "remove" ? "Удаление SMP " + version + "…" : "Подготовка SMP " + version + "…");
+  versionStatus(t(action === "remove" ? "versions.removing" : "versions.preparing", { version }));
   renderVersions();
   try {
     const result = await invoke("change_version", { action, version });
@@ -288,7 +288,7 @@ function switchTab(tab, focus) {
 async function connect() {
   if (state.playing) return;
   const sel = current();
-  if (!sel) return setStatus("Выберите сервер в списке.");
+  if (!sel) return setStatus(t("select.server"));
   state.playing = true;
   render();
   try {
@@ -306,12 +306,12 @@ async function connect() {
 
 async function toggleFavorite() {
   const sel = current();
-  if (!sel) return setStatus("Выберите сервер в списке.");
+  if (!sel) return setStatus(t("select.server"));
   try {
     if (state.tab === "hosted") return await addFavorite(sel.address, sel.name);
     await invoke("remove_favorite", { address: sel.address });
     await reloadFavorites();
-    setStatus("Сервер удалён из избранного.");
+    setStatus(t("favorite.removed"));
   } catch (e) {
     setStatus(message(e), true);
   }
@@ -323,7 +323,7 @@ async function addFavorite(text, name) {
   await reloadFavorites();
   state.selected.favorites = address;
   switchTab("favorites");
-  setStatus("Сервер сохранён в избранном.");
+  setStatus(t("favorite.saved"));
 }
 
 function move(delta) {
@@ -340,9 +340,9 @@ function move(delta) {
 function nextPrompt() {
   if (state.prompt || !state.prompts.length) return;
   const p = (state.prompt = state.prompts.shift());
-  $("login-title").textContent = p.enroll ? "Регистрация" : "Вход";
-  $("login-who").textContent = "Персонаж: " + p.name;
-  $("login-submit").textContent = p.enroll ? "Создать персонажа" : "Войти";
+  $("login-title").textContent = p.enroll ? t("login.enroll") : t("login");
+  $("login-who").textContent = t("login.who", { name: p.name });
+  $("login-submit").textContent = p.enroll ? t("login.create") : t("login.submit");
   $("enroll-fields").hidden = !p.enroll;
   $("login-form").reset();
   $("login-error").textContent = "";
@@ -370,11 +370,11 @@ $("login-form").addEventListener("submit", (event) => {
   const pw = $("password").value;
   const gender = Number((document.querySelector("input[name=gender]:checked") || {}).value || 0);
   if (p.enroll && (pw.length < 8 || pw !== $("confirm").value || !gender)) {
-    $("login-error").textContent = "Выберите пол и дважды введите пароль длиной от 8 символов.";
+    $("login-error").textContent = t("login.enroll.error");
     return;
   }
   if (!p.enroll && !pw) {
-    $("login-error").textContent = "Введите пароль.";
+    $("login-error").textContent = t("login.password.error");
     return;
   }
   $("login-dialog").close("ok");
@@ -479,11 +479,12 @@ listen("game-exited", (e) => {
 (async () => {
   try {
     const init = await invoke("init");
+    applyLanguage(init.lang || LANG);
     $("nickname").value = init.nickname;
     for (const mode of init.resolutions) {
       const size = mode.replace("x", " × ");
-      const label = mode === "profile" ? "Из профиля игры" :
-        ["640x360", "960x540"].includes(mode) ? size + " · вывод 720p" : size;
+      const label = mode === "profile" ? t("resolution.profile") :
+        ["640x360", "960x540"].includes(mode) ? t("resolution.output", { size }) : size;
       $("resolution").add(new Option(label, mode));
     }
     $("resolution").value = init.resolution;
@@ -502,6 +503,7 @@ listen("game-exited", (e) => {
 
 // To view ui/ in a regular browser without Tauri: the same commands in memory.
 function browserMock() {
+  const L = (ru, en) => (LANG === "ru" ? ru : en);
   const handlers = {};
   const emit = (name, payload) => (handlers[name] || []).forEach((h) => h({ payload }));
   let favorites = [];
@@ -510,27 +512,27 @@ function browserMock() {
   let prompt = 0;
   const pending = {};
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, version: "браузер", smp: mockVersion ? ["0.3.1"] : [],
+    init: () => ({ nickname: "", favorites, demo: true, project: "cool_fox", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile" }),
     save_resolution: ({ resolution }) => localStorage.setItem("smp-resolution", resolution),
     version_inventory: () => ({
       installed: mockVersion ? [{ version: "0.3.1", update: null }] : [],
       available: [], bundled: !mockVersion && !mockRestore ? "0.3.1" : null,
-      catalog_error: "В макете нет онлайн-каталога версий.",
+      catalog_error: L("В макете нет онлайн-каталога версий.", "The mockup has no online version catalog."),
     }),
     change_version: ({ action }) => {
-      if (action === "remove") { mockVersion = false; return "SMP 0.3.1 удалена из макета."; }
-      if (action === "restore") { mockRestore = true; return "При перезагрузке страницы SMP 0.3.1 вернётся в макет."; }
-      throw "В макете нет онлайн-каталога версий.";
+      if (action === "remove") { mockVersion = false; return L("SMP 0.3.1 удалена из макета.", "SMP 0.3.1 removed from the mockup."); }
+      if (action === "restore") { mockRestore = true; return L("При перезагрузке страницы SMP 0.3.1 вернётся в макет.", "SMP 0.3.1 returns to the mockup when the page reloads."); }
+      throw L("В макете нет онлайн-каталога версий.", "The mockup has no online version catalog.");
     },
     listings: () =>
       new Promise((ok) =>
         setTimeout(() => ok({
           hosted: [
-            { address: "127.0.0.1:7777", name: "Leonida RP · макет", smp: "0.3" },
-            { address: "127.0.0.1:7778", name: "Тестовый сервер · макет", smp: "0.4" },
-            { address: "127.0.0.1:7779", name: "Закрытый сервер · макет" },
+            { address: "127.0.0.1:7777", name: L("Leonida RP · макет", "Leonida RP · mockup"), smp: "0.3" },
+            { address: "127.0.0.1:7778", name: L("Тестовый сервер · макет", "Test server · mockup"), smp: "0.4" },
+            { address: "127.0.0.1:7779", name: L("Закрытый сервер · макет", "Closed server · mockup") },
           ],
           bans: ["127.0.0.1:7779"],
         }), 250)),
@@ -539,7 +541,7 @@ function browserMock() {
       const m = /^\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\s*$/.exec(text);
       const port = Number(m && (m[2] || 7777));
       if (!m || m[1].split(".").some((o) => Number(o) > 255) || port < 1 || port > 65535) {
-        throw "Введите IP и порт от 1 до 65535, например 127.0.0.1:7777";
+        throw L("Введите IP и порт от 1 до 65535, например 127.0.0.1:7777", "Enter an IP and a port from 1 to 65535, for example 127.0.0.1:7777");
       }
       const address = `${m[1]}:${port}`;
       if (!favorites.some((f) => f.address === address)) favorites = [...favorites, { address, name: name || address }];
@@ -547,27 +549,27 @@ function browserMock() {
     },
     remove_favorite: ({ address }) => { favorites = favorites.filter((f) => f.address !== address); },
     save_nickname: () => null,
-    notice: () => "Текст NOTICE-RU.md показывается в приложении.",
+    notice: () => L("Текст NOTICE-RU.md показывается в приложении.", "The app shows the text of NOTICE-RU.md."),
     answer_credentials: ({ id, password }) => {
       pending[id](password);
       delete pending[id];
     },
     connect: ({ address, nickname }) => {
-      if (!/^[\p{L}\p{N} _]{3,24}$/u.test(nickname.trim())) throw "Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.";
-      if (address === "127.0.0.1:7779") throw "Сервер заблокирован или каталог недоступен.";
+      if (!/^[\p{L}\p{N} _]{3,24}$/u.test(nickname.trim())) throw L("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.", "Enter a nickname of 3–24 letters, digits, spaces or underscores.");
+      if (address === "127.0.0.1:7779") throw L("Сервер заблокирован или каталог недоступен.", "The server is banned or the catalog is unavailable.");
       const id = ++prompt;
       // A server on another SMP line: the mock shows the download steps first.
       const download = address === "127.0.0.1:7778";
       if (download) {
-        ["Проверка версии SMP…", "Загрузка SMP 0.4.0… 35%", "Загрузка SMP 0.4.0… 100%"]
+        [L("Проверка версии SMP…", "Checking the SMP version…"), L("Загрузка SMP 0.4.0… 35%", "Downloading SMP 0.4.0… 35%"), L("Загрузка SMP 0.4.0… 100%", "Downloading SMP 0.4.0… 100%")]
           .forEach((text, i) => setTimeout(() => emit("smp-progress", { text }), 300 * i));
       }
       pending[id] = (password) =>
         setTimeout(() => emit("game-exited", password === null
-          ? { code: 1, message: "Вход отменён" }
-          : { code: 0, message: "Сеанс завершён." }), password === null ? 0 : 1500);
+          ? { code: 1, message: L("Вход отменён", "Sign-in cancelled") }
+          : { code: 0, message: L("Сеанс завершён.", "Session ended.") }), password === null ? 0 : 1500);
       setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), download ? 1100 : 100);
-      return download ? `Подключение к ${address} · Установлена SMP 0.4.0.` : `Подключение к ${address} · SMP 0.3.1`;
+      return download ? L(`Подключение к ${address} · Установлена SMP 0.4.0.`, `Connecting to ${address} · Installed SMP 0.4.0.`) : L(`Подключение к ${address} · SMP 0.3.1`, `Connecting to ${address} · SMP 0.3.1`);
     },
   };
   return {
