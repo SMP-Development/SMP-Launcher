@@ -10,7 +10,9 @@ param(
     [string]$Out = "",         # default: overwrite -Player
     [string]$Launcher = "",    # a built smp-launcher.exe to put into the bundle
     [string]$Version = "",     # writes smp-version.json (service python/SMP-Host.exe catalog)
-    [string]$ReleasesUrl = ""  # writes releases-url.txt: where the launcher looks for SMP versions
+    [string]$ReleasesUrl = "", # writes releases-url.txt: where the launcher looks for SMP versions
+    [string]$ServerAddress = "", # writes server-address.txt: the default server, IPv4:port
+    [string]$ServerCa = ""     # writes server-ca.crt: the CA that signed that server's certificate (PEM)
 )
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 has no $PSScriptRoot in parameter defaults.
@@ -23,6 +25,13 @@ $Player = (Resolve-Path $Player).Path
 if ($Launcher) { $Launcher = (Resolve-Path $Launcher).Path }
 if ($Version -and $Version -notmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { throw "Version must be major.minor.patch: $Version" }
 if ($ReleasesUrl -and $ReleasesUrl -notmatch '^https://') { throw "The release index must be an https:// address." }
+if ($ServerAddress -and $ServerAddress -notmatch '^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$') { throw "The server address must be IPv4:port: $ServerAddress" }
+if ([bool]$ServerAddress -ne [bool]$ServerCa) { throw "-ServerAddress and -ServerCa go together." }
+if ($ServerCa) {
+    $ServerCa = (Resolve-Path $ServerCa).Path
+    $caText = [IO.File]::ReadAllText($ServerCa)
+    if ($caText -notmatch '-----BEGIN CERTIFICATE-----') { throw "$ServerCa is not a PEM certificate." }
+}
 $csc = Join-Path $env:WINDIR "Microsoft.NET\Framework64\v4.0.30319\csc.exe"
 if (-not (Test-Path $csc)) { throw "C# compiler of .NET Framework 4 not found: $csc" }
 
@@ -79,6 +88,12 @@ try {
         if ($ReleasesUrl) {
             Set-Entry "releases-url.txt" $ReleasesUrl
             Write-Host "releases-url.txt: $ReleasesUrl"
+        }
+        if ($ServerAddress) {
+            # The client trusts server-ca.crt only for this address (SMP_PUBLIC_ENDPOINT).
+            Set-Entry "server-address.txt" ($ServerAddress + "`n")
+            Set-Entry "server-ca.crt" $caText
+            Write-Host "server-address.txt: $ServerAddress, server-ca.crt: $ServerCa"
         }
     } finally { $zip.Dispose() }
 
