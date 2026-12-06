@@ -17,12 +17,18 @@ the backend imports it as usual. Only the Python 3.10+ standard library.
 """
 import itertools
 import json
+import os
 import sys
 import threading
 import traceback
 import types
 
 PROTOCOL = 1
+
+
+def english():
+    """The launcher passes its language as SMP_LANG ("ru" or "en")."""
+    return not os.environ.get("SMP_LANG", "ru").strip().lower().startswith("ru")
 POLL_SECONDS = 0.5
 
 
@@ -104,7 +110,7 @@ class Bridge:
                 result=self.backend.probe(message["host"],port)
             elif op == "listings":
                 result = self.backend.listings()
-            elif op in ("launch", "launch_hydra", "launch_darner", "launch_kemerd", "launch_neptune"):
+            elif op in ("launch", "launch_hydra", "launch_darner", "launch_kemerd", "launch_neptune", "launch_larp"):
                 port = message["port"]
                 if not isinstance(port, int) or isinstance(port, bool):
                     raise ValueError("Invalid port")
@@ -115,7 +121,7 @@ class Bridge:
                     process = self.backend.launch(*args, **options)
                 elif not isinstance(resolution, str) or resolution not in (
                         "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"):
-                    raise ValueError("Недопустимое разрешение игры.")
+                    raise ValueError("Invalid game resolution." if english() else "Недопустимое разрешение игры.")
                 else:
                     process = self.backend.launch(*args, resolution=resolution, **options)
                 session = next(self._sessions)

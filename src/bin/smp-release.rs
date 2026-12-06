@@ -12,6 +12,9 @@
 //! `openssl rand -hex 32`. Keep it off the server and out of Git.
 #![allow(dead_code)]
 
+#[path = "../i18n.rs"]
+#[allow(dead_code)]
+mod i18n;
 #[path = "../versions.rs"]
 mod versions;
 
