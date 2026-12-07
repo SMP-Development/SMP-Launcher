@@ -252,6 +252,16 @@ Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
   seed signs code that runs on every player's computer: keep it off the web server and out of Git, and
   keep a backup. Without it, installed launchers accept no further updates.
 
+## Crash reports
+
+When the game crashes (a new `session\crash-*.log` in `%LOCALAPPDATA%\SMP`), the launcher asks whether to send a report,
+also at its next start for a crash of the last 7 days. The player can tick "send without asking", turn that off in the
+settings, or send the logs from the settings at any time. A report (`src/reports.rs`) is a zip of the newest crash logs,
+`launcher-game(.previous).log`, `launcher.log`, `engines.json` and the title's own crash notes, the last 4 MB of each, plus
+`report.json` with the launcher version, the crash and the player's note. It goes to `https://6mp.pro/crash-report`
+(`SMP-Web/admin/reports.py`), which answers with the report number. Nothing else is sent, and nothing is sent without
+the player's consent.
+
 ## Structure
 
 | Path | What it contains |

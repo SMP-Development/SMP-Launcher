@@ -142,8 +142,32 @@
       <span id="settings-version"></span>
       <button class="ghost" id="check-update" type="button" data-i18n="update.check">Проверить сейчас</button>
     </div>
+    <fieldset id="report-settings">
+      <legend data-i18n="report.legend">Отчёты о вылетах</legend>
+      <label class="option"><input type="checkbox" id="report-always"><span><b data-i18n="report.always">Отправлять без вопроса</b><small data-i18n="report.always.hint">После вылета логи игры и лаунчера сразу уйдут разработчикам SMP.</small></span></label>
+      <div class="update-check">
+        <small data-i18n="report.what">В логах есть ваш ник и имя пользователя Windows.</small>
+        <button class="ghost" id="send-logs" type="button" data-i18n="report.send.logs">Отправить логи</button>
+      </div>
+    </fieldset>
     <p class="status" id="settings-status" role="status" aria-live="polite"></p>
     <div class="dialog-actions"><button class="btn" id="close-settings" type="button" data-i18n="close">Закрыть</button></div>
+  </dialog>
+
+  <dialog id="crash-dialog" aria-labelledby="crash-title">
+    <form method="dialog" id="crash-form">
+      <h2 id="crash-title" data-i18n="report.title">Игра вылетела</h2>
+      <p class="lede" id="crash-when"></p>
+      <p class="lede" data-i18n="report.lede">Отправьте отчёт, чтобы мы нашли причину. В него войдут логи игры и лаунчера: в них есть ваш ник и имя пользователя Windows, паролей там нет.</p>
+      <label for="crash-note" data-i18n="report.note">Что вы делали перед вылетом (необязательно)</label>
+      <input id="crash-note" maxlength="1000" autocomplete="off">
+      <label class="radio"><input type="checkbox" id="crash-always"> <span data-i18n="report.always">Отправлять без вопроса</span></label>
+      <p class="error" id="crash-error" role="alert"></p>
+      <div class="dialog-actions">
+        <button class="ghost" type="button" id="crash-dismiss" data-i18n="report.dismiss">Не отправлять</button>
+        <button class="btn" value="send" id="crash-send" data-i18n="report.send">Отправить</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="remove-version-dialog" aria-labelledby="remove-version-title">

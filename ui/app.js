@@ -725,6 +725,67 @@ listen("game-exited", (e) => {
   setStatus(e.payload.message, e.payload.code !== 0);
   render();
   if (e.payload.code === 0) refresh(true);
+  offerReport();
+});
+
+// Crash reports: nothing is sent without a click, unless the player chose "send without asking".
+async function sendReport(note, show) {
+  show(t("report.sending"));
+  try {
+    const id = await invoke("send_report", { note });
+    show(t("report.sent", { id }));
+    return true;
+  } catch (e) {
+    show(message(e), true);
+    return false;
+  }
+}
+
+async function offerReport() {
+  let crash = null;
+  try { crash = await invoke("crash_pending"); } catch { return; }
+  if (!crash || $("crash-dialog").open) return;
+  if (state.reportAlways) return sendReport("", setStatus);
+  const when = new Date(crash.time * 1000).toLocaleString(LANG === "ru" ? "ru-RU" : "en-GB");
+  $("crash-when").textContent = t("report.when", { engine: crash.engine, time: when });
+  $("crash-note").value = "";
+  $("crash-always").checked = false;
+  $("crash-error").textContent = "";
+  $("crash-send").disabled = false;
+  $("crash-dialog").showModal();
+}
+
+$("crash-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  $("crash-send").disabled = true;
+  if ($("crash-always").checked) {
+    state.reportAlways = true;
+    $("report-always").checked = true;
+    invoke("save_report_always", { always: true }).catch(() => {});
+  }
+  const show = (text, error) => {
+    $("crash-error").textContent = error ? text : "";
+    if (!error) setStatus(text);
+  };
+  if (await sendReport($("crash-note").value, show)) {
+    $("crash-dialog").close();
+  } else {
+    $("crash-send").disabled = false;
+  }
+});
+// Escape only closes the question: the crash is offered again at the next start.
+$("crash-dismiss").addEventListener("click", () => {
+  invoke("dismiss_crash").catch(() => {});
+  $("crash-dialog").close();
+});
+$("report-always").addEventListener("change", () => {
+  state.reportAlways = $("report-always").checked;
+  invoke("save_report_always", { always: state.reportAlways }).catch((e) => settingsStatus(message(e), true));
+});
+$("send-logs").addEventListener("click", async () => {
+  $("send-logs").disabled = true;
+  await sendReport("", settingsStatus);
+  $("send-logs").disabled = false;
 });
 
 (async () => {
@@ -750,6 +811,9 @@ listen("game-exited", (e) => {
     const mode = document.querySelector(`[name=update-mode][value="${init.update_mode}"]`);
     if (mode) mode.checked = true;
     if (init.update_mode !== "off") checkUpdate(init.update_mode);
+    state.reportAlways = !!init.report_always;
+    $("report-always").checked = state.reportAlways;
+    offerReport();
   } catch (e) {
     setStatus(message(e), true);
   }
@@ -787,6 +851,14 @@ function browserMock() {
     shader_heap: () => ({ available: true, mb: mockHeap }),
     set_shader_heap: ({ mb }) => ({ available: true, mb: (mockHeap = mb) }),
     save_update_mode: ({ mode }) => localStorage.setItem("smp-update-mode", mode),
+    crash_pending: () => (sessionStorage.getItem("smp-crash-answered") ? null : { time: Math.floor(Date.now() / 1000) - 60, engine: "larp" }),
+    dismiss_crash: () => sessionStorage.setItem("smp-crash-answered", "1"),
+    save_report_always: () => null,
+    send_report: async () => {
+      await new Promise((ok) => setTimeout(ok, 400));
+      sessionStorage.setItem("smp-crash-answered", "1");
+      return "20261207-170000-abc123";
+    },
     check_update: () => (mockUpdated ? { available: null, installed: "9.9.9" } : { installed: null, available: { version: "9.9.9", size: 90177536, tried: false,
       notes: { ru: "Установщик и обновления лаунчера.", en: "Installer and launcher updates." } } }),
     install_update: async () => {

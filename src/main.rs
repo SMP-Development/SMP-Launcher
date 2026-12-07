@@ -7,6 +7,7 @@ mod address;
 mod backend;
 mod engines;
 mod i18n;
+mod reports;
 mod store;
 mod updates;
 mod versions;
@@ -181,6 +182,8 @@ struct Init {
     /// Chosen options of the runtimes, and all the options there are.
     engines: Engines,
     engine_options: &'static [(&'static str, &'static [(&'static str, &'static [&'static str])])],
+    /// The player chose to send crash reports without being asked.
+    report_always: bool,
 }
 
 #[tauri::command]
@@ -202,7 +205,53 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
         updates: state.updater.configured(),
         engines: state.engines.lock().unwrap().clone(),
         engine_options: engines::OPTIONS,
+        report_always: store.setting("report_always").as_deref() == Some("1"),
     })
+}
+
+/// Unix seconds of the newest crash the player already sent or declined.
+fn report_answered(store: &Store) -> u64 {
+    store.setting("report_answered").and_then(|s| s.parse().ok()).unwrap_or(0)
+}
+
+/// A recent crash the player has not answered yet. The mockup never has one.
+#[tauri::command]
+fn crash_pending(state: State<Launcher>) -> Option<reports::Crash> {
+    if state.demo {
+        return None;
+    }
+    let answered = report_answered(&state.store.lock().unwrap());
+    reports::pending(&data_dir(), answered, std::time::SystemTime::now())
+}
+
+/// The player declined: the crashes up to now are not offered again.
+#[tauri::command]
+fn dismiss_crash(state: State<Launcher>) -> Result<(), String> {
+    state.store.lock().unwrap().save("report_answered", &reports::newest_crash(&data_dir()).to_string())
+}
+
+#[tauri::command]
+fn save_report_always(state: State<Launcher>, always: bool) -> Result<(), String> {
+    state.store.lock().unwrap().save("report_always", if always { "1" } else { "0" })
+}
+
+/// Sends the logs (after a crash or from the settings) and returns the report number.
+#[tauri::command]
+async fn send_report(state: State<'_, Launcher>, note: String) -> Result<String, String> {
+    if state.demo {
+        return Err(tr!("В макете отчёты не отправляются.", "The mockup sends no reports.").into());
+    }
+    let data = data_dir();
+    let crash = reports::pending(&data, report_answered(&state.store.lock().unwrap()), std::time::SystemTime::now());
+    let newest = reports::newest_crash(&data);
+    let id = tauri::async_runtime::spawn_blocking(move || {
+        let archive = reports::archive(&data, env!("CARGO_PKG_VERSION"), crash.as_ref(), &note)?;
+        reports::send(&archive, env!("CARGO_PKG_VERSION"))
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    state.store.lock().unwrap().save("report_answered", &newest.to_string())?;
+    Ok(id)
 }
 
 #[tauri::command]
@@ -611,7 +660,8 @@ fn main() {
             init, listings, online, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
             answer_credentials, connect, version_inventory, change_version,
             save_engine_option, shader_heap, set_shader_heap,
-            save_update_mode, check_update, install_update, restart_launcher
+            save_update_mode, check_update, install_update, restart_launcher,
+            crash_pending, dismiss_crash, save_report_always, send_report
         ])
         .run(tauri::generate_context!())
         .expect(tr!("не удалось открыть окно SMP Launcher", "could not open the SMP Launcher window"));

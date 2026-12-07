@@ -65,11 +65,11 @@ button, input { font: inherit; color: inherit; }
 .nick { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .nick span { font: 400 .95rem/1 var(--sign); color: var(--sand-dim); }
 
-input:not([type="radio"]) {
+input:not([type="radio"]):not([type="checkbox"]) {
   background: var(--night); border: 1px solid var(--rule);
   padding: 8px 10px; width: 210px; color: var(--sand);
 }
-input:not([type="radio"]):focus { border-color: var(--pool); outline: none; box-shadow: 0 0 0 1px var(--pool); }
+input:not([type="radio"]):not([type="checkbox"]):focus { border-color: var(--pool); outline: none; box-shadow: 0 0 0 1px var(--pool); }
 input::placeholder { color: #6f6491; }
 
 .settings-button { align-self: center; margin-left: -14px; }
@@ -238,12 +238,12 @@ dialog {
 dialog::backdrop { background: rgba(8, 6, 26, .78); }
 dialog h2 { font: 600 1.45rem/1.1 var(--sign); font-stretch: condensed; margin: 0 0 14px; }
 dialog label { display: block; margin: 10px 0 4px; color: var(--sand-dim); font-size: .92rem; }
-dialog input:not([type="radio"]) { width: 100%; }
+dialog input:not([type="radio"]):not([type="checkbox"]) { width: 100%; }
 dialog .lede { margin: 0 0 6px; color: var(--sand-dim); }
 fieldset { border: 0; padding: 0; margin: 14px 0 0; }
 legend { color: var(--sand-dim); font-size: .92rem; padding: 0; }
 label.radio { display: inline-flex; gap: 6px; align-items: center; margin: 6px 22px 0 0; color: var(--sand); }
-input[type="radio"] { accent-color: var(--neon); }
+input[type="radio"], input[type="checkbox"] { accent-color: var(--neon); }
 .error { min-height: 1.4em; margin: 10px 0 0; color: var(--peach); font-size: .92rem; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 16px; }
 .dialog-actions .btn { min-width: 0; padding: 11px 20px; }
