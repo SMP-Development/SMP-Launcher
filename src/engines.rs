@@ -1,0 +1,275 @@
+//! Options of the game runtimes ("Engines" tab) and the NVIDIA shader heap.
+//!
+//! The options are a local file, `%LOCALAPPDATA%\SMP\engines.json`, which the SMP client reads
+//! when it starts the game; the service protocol does not carry them. The client accepts the
+//! same options and values (`ENGINE_OPTIONS` in its `prepared_game.py`) and ignores the rest.
+
+use crate::i18n::{tr, trf};
+use serde::Serialize;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+const MEMORY: &[&str] = &["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
+
+const ON_OFF: &[&str] = &["1", "0"];
+type Options = &'static [(&'static str, &'static [&'static str])];
+/// The options of VIctory-Hydra, Darner and Broadside-RT.
+const VICTORY: Options = &[("memory", MEMORY), ("fps", ON_OFF)];
+/// Every runtime with its options and their values, in the order of the window.
+/// An option without a stored value is left to the runtime.
+pub const OPTIONS: &[(&str, Options)] = &[
+    ("larp", &[
+        ("streaming", &["1200", "1500", "1800", "2000", "2500", "3000"]),
+        ("textures", &["0", "1", "2"]),
+        ("memory", MEMORY),
+        ("frame_rate", &["30", "40", "60"]),
+        ("window", &["windowed", "borderless"]),
+        ("fps", ON_OFF),
+        ("diagnostics", &["1"]),
+    ]),
+    ("cool_fox", &[("memory", MEMORY)]),
+    ("hydra", VICTORY),
+    ("darner", VICTORY),
+    ("kemerd", VICTORY),
+    ("neptune", &[]),
+];
+
+fn values(engine: &str, option: &str) -> Option<&'static [&'static str]> {
+    let (_, options) = OPTIONS.iter().find(|(name, _)| *name == engine)?;
+    options.iter().find(|(name, _)| *name == option).map(|(_, values)| *values)
+}
+
+pub type Engines = BTreeMap<String, BTreeMap<String, String>>;
+
+/// The stored options; a missing or damaged file means the defaults.
+pub fn load(path: &Path) -> Engines {
+    let text = std::fs::read_to_string(path).unwrap_or_default();
+    let mut engines: Engines = serde_json::from_str(&text).unwrap_or_default();
+    for (engine, options) in engines.iter_mut() {
+        options.retain(|option, value| values(engine, option).is_some_and(|known| known.contains(&value.as_str())));
+    }
+    engines.retain(|_, options| !options.is_empty());
+    engines
+}
+
+/// Stores one option; an empty value returns it to the default.
+pub fn set(engines: &mut Engines, engine: &str, option: &str, value: &str) -> Result<(), String> {
+    let known = values(engine, option).filter(|known| value.is_empty() || known.contains(&value));
+    if known.is_none() {
+        return Err(tr!("Неизвестная настройка движка", "Unknown engine option").into());
+    }
+    if value.is_empty() {
+        if let Some(options) = engines.get_mut(engine) {
+            options.remove(option);
+        }
+        engines.retain(|_, options| !options.is_empty());
+    } else {
+        engines.entry(engine.into()).or_default().insert(option.into(), value.into());
+    }
+    Ok(())
+}
+
+pub fn save(path: &Path, engines: &Engines) -> Result<(), String> {
+    let failed = |e: std::io::Error| trf!("Не удалось сохранить настройки движков: {e}", "Could not save the engine options: {e}");
+    if let Some(dir) = path.parent() {
+        std::fs::create_dir_all(dir).map_err(failed)?;
+    }
+    let text = serde_json::to_string_pretty(engines).map_err(|e| e.to_string())?;
+    let new = path.with_extension("json.new");
+    std::fs::write(&new, text).map_err(failed)?;
+    std::fs::rename(&new, path).map_err(failed)
+}
+
+/// The heap is a driver setting per file name; the tool adds its own name, larp.exe, by itself.
+/// Not victory.exe: NVIDIA's own profile of another game (The Culling) holds that name, and a
+/// heap written there stays after `--remove`.
+const RUNTIMES: &[&str] = &["darner.exe"];
+/// 1024 MB suits cards with up to 8 GB, 2048 MB larger ones; 0 returns the driver's default.
+const HEAPS: &[u32] = &[0, 1024, 2048];
+
+/// State of the NVIDIA shader heap for the window.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub struct ShaderHeap {
+    /// False without an NVIDIA driver or an SMP version with larp.
+    pub available: bool,
+    /// The smallest heap among the runtimes in MB; 0: the driver's default for at least one of them.
+    pub mb: u32,
+}
+
+/// Reads the report of `larp nv-profile`: one line per executable,
+/// `larp.exe: profile "...", shader heap 1024 MiB (0x40000000)` or `... shader heap not set ...`.
+fn parse_heap(report: &str) -> ShaderHeap {
+    let heaps: Vec<u32> = report
+        .lines()
+        .filter_map(|line| line.split_once("shader heap "))
+        .map(|(_, rest)| rest.split_once(" MiB").and_then(|(mb, _)| mb.parse().ok()).unwrap_or(0))
+        .collect();
+    ShaderHeap { available: !heaps.is_empty(), mb: heaps.into_iter().min().unwrap_or(0) }
+}
+
+fn arguments(mb: Option<u32>) -> Vec<String> {
+    let mut args = vec!["nv-profile".to_owned()];
+    match mb {
+        Some(0) => args.push("--remove".into()),
+        Some(mb) => args.extend(["--mb".into(), mb.to_string()]),
+        None => {}
+    }
+    if mb != Some(0) {
+        args.extend(RUNTIMES.iter().flat_map(|exe| ["--exe".to_owned(), (*exe).to_owned()]));
+    }
+    args
+}
+
+/// Reading needs no administrator rights.
+pub fn shader_heap(tool: Option<PathBuf>) -> ShaderHeap {
+    let Some(tool) = tool else { return parse_heap("") };
+    let mut command = Command::new(&tool);
+    command.args(arguments(None)).stdin(std::process::Stdio::null());
+    if let Some(dir) = tool.parent() {
+        command.current_dir(dir);
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x0800_0000); // CREATE_NO_WINDOW
+    }
+    match command.output() {
+        Ok(out) if out.status.success() => parse_heap(&String::from_utf8_lossy(&out.stdout)),
+        _ => parse_heap(""),
+    }
+}
+
+/// Windows asks the player for administrator rights; the driver refuses the write without them.
+pub fn set_shader_heap(tool: Option<PathBuf>, mb: u32) -> Result<ShaderHeap, String> {
+    if !HEAPS.contains(&mb) {
+        return Err(tr!("Неизвестный размер памяти шейдеров", "Unknown shader memory size").into());
+    }
+    let tool = tool.ok_or(tr!("В установленных версиях SMP нет larp.", "The installed SMP versions have no larp."))?;
+    let code = run_as_administrator(&tool, &arguments(Some(mb)).join(" "))?;
+    let heap = shader_heap(Some(tool));
+    // A profile made by someone else keeps its own heap after the removal.
+    if code != 0 || (mb != 0 && heap.mb != mb) {
+        return Err(trf!("Драйвер NVIDIA не принял настройку (код {code}).", "The NVIDIA driver did not accept the setting (code {code})."));
+    }
+    Ok(heap)
+}
+
+#[cfg(windows)]
+fn run_as_administrator(program: &Path, arguments: &str) -> Result<u32, String> {
+    use std::ffi::{c_void, OsStr};
+    use std::os::windows::ffi::OsStrExt;
+
+    #[repr(C)]
+    struct ShellExecuteInfo {
+        size: u32,
+        mask: u32,
+        window: *mut c_void,
+        verb: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show: i32,
+        instance: *mut c_void,
+        id_list: *mut c_void,
+        class: *const u16,
+        class_key: *mut c_void,
+        hot_key: u32,
+        icon: *mut c_void,
+        process: *mut c_void,
+    }
+    #[link(name = "shell32")]
+    extern "system" {
+        fn ShellExecuteExW(info: *mut ShellExecuteInfo) -> i32;
+    }
+    #[link(name = "kernel32")]
+    extern "system" {
+        fn WaitForSingleObject(handle: *mut c_void, milliseconds: u32) -> u32;
+        fn GetExitCodeProcess(process: *mut c_void, code: *mut u32) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+    const NO_CLOSE_PROCESS: u32 = 0x40;
+    const NO_ASYNC: u32 = 0x100;
+    const CANCELLED: i32 = 1223;
+
+    let wide = |text: &OsStr| text.encode_wide().chain([0]).collect::<Vec<u16>>();
+    let verb = wide(OsStr::new("runas"));
+    let file = wide(program.as_os_str());
+    let parameters = wide(OsStr::new(arguments));
+    let directory = wide(program.parent().unwrap_or(Path::new(".")).as_os_str());
+    // SAFETY: the structure is plain data whose zero value is valid; the strings outlive the call.
+    let mut info: ShellExecuteInfo = unsafe { std::mem::zeroed() };
+    info.size = std::mem::size_of::<ShellExecuteInfo>() as u32;
+    info.mask = NO_CLOSE_PROCESS | NO_ASYNC;
+    info.verb = verb.as_ptr();
+    info.file = file.as_ptr();
+    info.parameters = parameters.as_ptr();
+    info.directory = directory.as_ptr();
+    // SAFETY: `info` is filled as ShellExecuteExW requires, and the process handle it returns
+    // (SEE_MASK_NOCLOSEPROCESS) is closed once.
+    unsafe {
+        if ShellExecuteExW(&mut info) == 0 {
+            let error = std::io::Error::last_os_error();
+            return Err(match error.raw_os_error() {
+                Some(CANCELLED) => tr!("Windows не получила разрешение администратора. Настройка не изменена.", "Windows did not get the administrator's permission. The setting is unchanged.").into(),
+                _ => trf!("Не удалось запустить настройку драйвера: {error}", "Could not start the driver setup: {error}"),
+            });
+        }
+        if info.process.is_null() {
+            return Err(tr!("Не удалось запустить настройку драйвера.", "Could not start the driver setup.").into());
+        }
+        let mut code = u32::MAX;
+        if WaitForSingleObject(info.process, 60_000) == 0 {
+            GetExitCodeProcess(info.process, &mut code);
+        }
+        CloseHandle(info.process);
+        Ok(code)
+    }
+}
+
+#[cfg(not(windows))]
+fn run_as_administrator(_: &Path, _: &str) -> Result<u32, String> {
+    Err(tr!("Настройка драйвера доступна только в Windows.", "The driver setting is available on Windows only.").into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn options_are_checked_and_survive_a_restart() {
+        let dir = crate::versions::tests::temp_dir("engines");
+        let path = dir.join("SMP/engines.json");
+        let mut engines = load(&path);
+        assert!(engines.is_empty());
+        set(&mut engines, "larp", "streaming", "1800").unwrap();
+        set(&mut engines, "larp", "window", "borderless").unwrap();
+        set(&mut engines, "darner", "memory", "6144").unwrap();
+        for (engine, option, value) in [("larp", "streaming", "1"), ("darner", "streaming", "1800"), ("neptune", "memory", "6144"), ("x", "memory", "")] {
+            assert!(set(&mut engines, engine, option, value).is_err(), "{engine} {option} {value}");
+        }
+        save(&path, &engines).unwrap();
+        save(&path, &engines).unwrap(); // replaces the file
+        assert_eq!(load(&path), engines);
+        set(&mut engines, "darner", "memory", "").unwrap();
+        assert!(!engines.contains_key("darner") && engines["larp"].len() == 2);
+        std::fs::write(&path, r#"{"larp":{"streaming":"1800","fps":"7","old":"1"},"gone":{"memory":"4096"}}"#).unwrap();
+        assert_eq!(serde_json::to_string(&load(&path)).unwrap(), r#"{"larp":{"streaming":"1800"}}"#);
+        std::fs::write(&path, "{").unwrap();
+        assert!(load(&path).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shader_heap_report() {
+        let set = "larp.exe: profile \"Larp (shader heap)\", shader heap 1024 MiB (0x40000000)\r\n";
+        let unset = "darner.exe: in no profile, shader heap not set (the driver's 512 MiB)\r\n";
+        assert_eq!(parse_heap(set), ShaderHeap { available: true, mb: 1024 });
+        assert_eq!(parse_heap(&format!("{set}{unset}")), ShaderHeap { available: true, mb: 0 });
+        assert_eq!(parse_heap(""), ShaderHeap { available: false, mb: 0 });
+        assert_eq!(arguments(Some(1024)).join(" "), "nv-profile --mb 1024 --exe darner.exe");
+        assert_eq!(arguments(Some(0)).join(" "), "nv-profile --remove");
+        assert!(set_shader_heap(Some("larp.exe".into()), 4096).is_err());
+        assert!(set_shader_heap(None, 1024).is_err());
+    }
+}

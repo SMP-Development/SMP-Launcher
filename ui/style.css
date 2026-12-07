@@ -186,6 +186,29 @@ input::placeholder { color: #6f6491; }
 .servers .state.unknown { color: var(--muted); }
 .empty { color: var(--sand-dim); padding: 18px 12px; margin: 0; max-width: 52ch; }
 
+/* ---------- Engines ---------- */
+.engines-panel { min-height: 0; overflow-y: auto; padding: 16px 20px 24px; }
+.engines-panel h2 { margin: 26px 0 6px; font: 600 1.2rem/1.2 var(--sign); font-stretch: condensed; }
+.engines-panel .status { min-height: 1.5em; margin: 8px 0 0; }
+.engines-panel select { padding: 7px 9px; border: 1px solid var(--rule); background: var(--night); color: var(--sand); font: inherit; }
+.engines-panel select:disabled { color: #6f6491; border-style: dashed; }
+.engine-choice { margin: 0 0 8px; }
+.engine-choice legend { margin-bottom: 8px; }
+#engine-list { display: flex; flex-wrap: wrap; gap: 6px; }
+#engine-list label { position: relative; padding: 7px 12px; border: 1px solid var(--rule); color: var(--sand-dim); font: 400 .95rem/1.2 var(--sign); font-stretch: semi-condensed; cursor: pointer; }
+#engine-list label:hover { border-color: var(--pool); color: var(--sand); }
+#engine-list label:has(:checked) { background: var(--dusk); border-color: var(--neon); color: var(--sand); }
+#engine-list label:has(:focus-visible) { outline: 2px solid var(--pool); outline-offset: 2px; }
+#engine-list input { position: absolute; opacity: 0; pointer-events: none; }
+.engine-option { display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 4px 18px; align-items: center; padding: 11px 0; border-bottom: 1px solid var(--rule); }
+.engine-option b { display: block; font-weight: 600; }
+.engine-option small { display: block; color: var(--sand-dim); font-size: .88rem; line-height: 1.4; }
+.engine-first { margin: 12px 0 4px; padding: 9px 12px; border-left: 3px solid var(--peach); background: var(--row); font-size: .92rem; }
+.engine-note { max-width: 68ch; margin: 10px 0 0; color: var(--sand-dim); font-size: .92rem; }
+.heap-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.tips { max-width: 68ch; margin: 0; padding-left: 18px; color: var(--sand-dim); }
+.tips li { margin-top: 5px; }
+
 ::-webkit-scrollbar { width: 10px; }
 ::-webkit-scrollbar-thumb { background: var(--rule); }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -259,6 +282,7 @@ label.option small { color: var(--sand-dim); font-size: .88rem; }
   .selected .btn { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
   .status { grid-column: 1 / -1; min-height: 0; margin-top: 8px; }
   .head, .servers li { grid-template-columns: minmax(0, 1fr) 150px 92px; }
+  .engine-option { grid-template-columns: minmax(0, 1fr) 160px; }
   .keys { display: none; }
 }
 

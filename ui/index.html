@@ -20,9 +20,10 @@
       <span class="brand-name">SMP <b>Launcher</b></span>
       <span class="draft" id="demo" hidden title="Без --host: серверы-образцы, без сети и игры" data-i18n="demo" data-i18n-title="demo.title">Макет</span>
     </div>
-    <nav class="tabs" role="tablist" aria-label="Списки серверов" data-i18n-aria="tabs">
+    <nav class="tabs" role="tablist" aria-label="Разделы" data-i18n-aria="tabs">
       <button role="tab" id="tab-hosted" aria-controls="servers" aria-selected="true" data-tab="hosted">Hosted</button>
       <button role="tab" id="tab-favorites" aria-controls="servers" aria-selected="false" tabindex="-1" data-tab="favorites" data-i18n="tab.favorites">Избранное</button>
+      <button role="tab" id="tab-engines" aria-controls="engines" aria-selected="false" tabindex="-1" data-tab="engines" data-i18n="tab.engines">Движки</button>
     </nav>
     <label class="nick">
       <span data-i18n="nick">Ник</span>
@@ -59,7 +60,7 @@
       </div>
     </aside>
 
-    <section class="list-panel" aria-label="Серверы" data-i18n-aria="servers">
+    <section class="list-panel" id="server-panel" aria-label="Серверы" data-i18n-aria="servers">
       <div class="toolbar">
         <button class="ghost" id="add" type="button" data-i18n="add">Добавить по IP…</button>
         <button class="ghost" id="favorite" type="button">В избранное</button>
@@ -68,6 +69,36 @@
       <div class="head" aria-hidden="true"><span data-i18n="col.server">Сервер</span><span data-i18n="col.address">IP и порт</span><span data-i18n="col.access">Доступ</span></div>
       <ul class="servers" id="servers" role="listbox" tabindex="0" aria-labelledby="tab-hosted"></ul>
       <p class="empty" id="empty" hidden></p>
+    </section>
+
+    <section class="engines-panel" id="engines" role="tabpanel" aria-labelledby="tab-engines" hidden>
+      <fieldset class="engine-choice">
+        <legend data-i18n="engines.choose">Движок</legend>
+        <div id="engine-list"></div>
+      </fieldset>
+      <p class="engine-first" id="engine-first" hidden data-i18n="engines.first">Первый запуск larp долгий: он собирает около 80 000 шейдеров. Это от 15 минут, на слабом процессоре дольше. Счётчик виден вверху окна игры. Не закрывайте её, следующие запуски будут быстрыми.</p>
+      <div id="engine-options"></div>
+      <p class="engine-note" id="engine-note"></p>
+      <p class="status" id="engine-status" role="status" aria-live="polite"></p>
+
+      <h2 data-i18n="heap.title">Память шейдеров NVIDIA</h2>
+      <p class="engine-note" data-i18n="heap.lede">Драйвер отводит под шейдеры 512 МБ, и этого GTA VI может не хватить: игра вылетает с ошибкой 0x887A0005. Настройка действует на larp и Darner.</p>
+      <div class="heap-row">
+        <select id="heap" aria-label="Память шейдеров NVIDIA" data-i18n-aria="heap.title">
+          <option value="1024" data-i18n="heap.1024">1024 МБ — карты до 8 ГБ</option>
+          <option value="2048" data-i18n="heap.2048">2048 МБ — карты больше 8 ГБ</option>
+          <option value="0" data-i18n="heap.0">Как решит драйвер</option>
+        </select>
+        <button class="ghost" id="set-heap" type="button" data-i18n="heap.apply">Применить</button>
+      </div>
+      <p class="status" id="heap-status" role="status" aria-live="polite"></p>
+
+      <h2 data-i18n="tips.title">Если игра всё равно вылетает</h2>
+      <ul class="tips">
+        <li data-i18n="tips.pagefile">Файл подкачки Windows: размер по выбору системы, на SSD со свободным местом.</li>
+        <li data-i18n="tips.rebar">Resizable BAR: включите в BIOS, если плата и видеокарта его поддерживают.</li>
+        <li data-i18n="tips.programs">Закройте программы, которые занимают видеопамять: браузер, запись экрана, другие игры.</li>
+      </ul>
     </section>
   </main>
 

@@ -8,6 +8,12 @@ const $ = (id) => document.getElementById(id);
 
 const state = {
   tab: "hosted",
+  // The Engines tab is open; tab keeps the server list that Connect uses.
+  engines: false,
+  engine: "cool_fox",
+  engineOptions: [],
+  engineValues: {},
+  heap: null,
   catalog: null,
   favorites: [],
   selected: { hosted: null, favorites: null },
@@ -126,11 +132,13 @@ function render() {
         : state.loading ? t("catalog.loading") : t("empty.nocatalog");
 
   for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
-    const on = tab.dataset.tab === state.tab;
+    const on = tab.dataset.tab === openTab();
     tab.setAttribute("aria-selected", String(on));
     tab.tabIndex = on ? 0 : -1;
   }
   list.setAttribute("aria-labelledby", "tab-" + state.tab);
+  $("server-panel").hidden = state.engines;
+  $("engines").hidden = !state.engines;
 
   const sel = current();
   $("favorite").textContent = state.tab === "favorites" ? t("favorite.remove") : t("favorite.add");
@@ -376,11 +384,122 @@ function select(address) {
   render();
 }
 
+const openTab = () => (state.engines ? "engines" : state.tab);
+
 function switchTab(tab, focus) {
-  state.tab = tab;
+  const opened = tab === "engines" && !state.engines;
+  state.engines = tab === "engines";
+  if (!state.engines) state.tab = tab;
   render();
+  if (opened) {
+    showEngine($("project").value);
+    loadHeap();
+  }
   if (focus) document.querySelector(`[data-tab="${tab}"]`).focus();
 }
+
+// ---------- Engines: options of the game runtimes ----------
+// Rust owns the list of options and their values; here are only the labels.
+const engineName = (engine) => [...$("project").options].find((o) => o.value === engine)?.text || engine;
+
+function optionLabel(option, value) {
+  if (!value) return t(option === "diagnostics" ? "value.off" : "value.default");
+  if (["memory", "streaming"].includes(option)) return t("value.mb", { value });
+  if (option === "frame_rate") return t("value.fps", { value });
+  if (option === "fps" || option === "diagnostics") return t(value === "1" ? "value.on" : "value.off");
+  return t(`value.${option}.${value}`);
+}
+
+function status(id, text, error = false) {
+  $(id).textContent = text;
+  $(id).classList.toggle("error", error);
+}
+
+function showEngine(engine) {
+  state.engine = engine;
+  status("engine-status", "");
+  $("engine-list").replaceChildren(...state.engineOptions.map(([name]) => {
+    const label = document.createElement("label");
+    const radio = document.createElement("input");
+    Object.assign(radio, { type: "radio", name: "engine", value: name, checked: name === engine });
+    radio.addEventListener("change", () => {
+      showEngine(name);
+      document.querySelector(`[name=engine][value="${name}"]`).focus();
+    });
+    const text = document.createElement("span");
+    text.textContent = engineName(name);
+    label.append(radio, text);
+    return label;
+  }));
+  const options = state.engineOptions.find(([name]) => name === engine)?.[1] || [];
+  $("engine-options").replaceChildren(...options.map(([option, values]) => {
+    const row = document.createElement("label");
+    row.className = "engine-option";
+    const text = document.createElement("span");
+    const title = document.createElement("b");
+    title.textContent = t(option === "fps" && engine === "larp" ? "option.panel" : "option." + option);
+    const hint = document.createElement("small");
+    hint.textContent = t(option === "fps" && engine === "larp" ? "option.panel.hint" : `option.${option}.hint`);
+    text.append(title, hint);
+    const select = document.createElement("select");
+    for (const value of ["", ...values]) select.add(new Option(optionLabel(option, value), value));
+    select.value = state.engineValues[engine]?.[option] || "";
+    select.addEventListener("change", () => saveEngineOption(engine, option, select));
+    row.append(text, select);
+    return row;
+  }));
+  $("engine-first").hidden = engine !== "larp";
+  $("engine-note").textContent = t(options.length ? "engines.note" : "engines.none", { engine: engineName(engine) });
+}
+
+async function saveEngineOption(engine, option, select) {
+  const value = select.value;
+  try {
+    await invoke("save_engine_option", { engine, option, value });
+    (state.engineValues[engine] ||= {})[option] = value;
+    if (state.engine === engine) status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
+  } catch (e) {
+    select.value = state.engineValues[engine]?.[option] || "";
+    status("engine-status", message(e), true);
+  }
+}
+
+function renderHeap() {
+  const usable = !!state.heap?.available;
+  $("heap").disabled = !usable;
+  $("set-heap").disabled = !usable;
+}
+
+async function loadHeap() {
+  if (state.heap) return renderHeap();
+  renderHeap();
+  status("heap-status", t("heap.checking"));
+  try {
+    state.heap = await invoke("shader_heap");
+    if (state.heap.mb) $("heap").value = String(state.heap.mb);
+    status("heap-status", heapText());
+  } catch (e) {
+    status("heap-status", message(e), true);
+  }
+  renderHeap();
+}
+
+function heapText() {
+  if (!state.heap.available) return t("heap.unavailable");
+  return state.heap.mb ? t("heap.now", { mb: state.heap.mb }) : t("heap.now.default");
+}
+
+$("set-heap").addEventListener("click", async () => {
+  $("set-heap").disabled = $("heap").disabled = true;
+  status("heap-status", t("heap.waiting"));
+  try {
+    state.heap = await invoke("set_shader_heap", { mb: Number($("heap").value) });
+    status("heap-status", `${heapText()} ${t("heap.restart")}`);
+  } catch (e) {
+    status("heap-status", message(e), true);
+  }
+  renderHeap();
+});
 
 // ---------- Actions ----------
 async function connect() {
@@ -530,7 +649,9 @@ for (const tab of document.querySelectorAll(".tabs [role=tab]")) {
   tab.addEventListener("click", () => switchTab(tab.dataset.tab));
   tab.addEventListener("keydown", (e) => {
     if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
-      switchTab(state.tab === "hosted" ? "favorites" : "hosted", true);
+      const tabs = [...document.querySelectorAll(".tabs [role=tab]")].map((el) => el.dataset.tab);
+      const next = tabs.indexOf(openTab()) + (e.key === "ArrowRight" ? 1 : -1);
+      switchTab(tabs[(next + tabs.length) % tabs.length], true);
       e.preventDefault();
     }
   });
@@ -548,7 +669,10 @@ document.addEventListener("contextmenu", (e) => {
 $("connect").addEventListener("click", connect);
 $("favorite").addEventListener("click", toggleFavorite);
 $("refresh").addEventListener("click", () => refresh());
-$("project").addEventListener("change", () => invoke("save_project", { project: $("project").value }).catch(e => setStatus(message(e), true)));
+$("project").addEventListener("change", () => {
+  if (state.engines) showEngine($("project").value);
+  invoke("save_project", { project: $("project").value }).catch(e => setStatus(message(e), true));
+});
 $("resolution").addEventListener("change", () => {
   invoke("save_resolution", { resolution: $("resolution").value }).catch(e => setStatus(message(e), true));
 });
@@ -588,6 +712,8 @@ listen("game-exited", (e) => {
     $("resolution").value = init.resolution;
     $("project").value = init.project;
     state.favorites = init.favorites;
+    state.engineOptions = init.engine_options;
+    state.engineValues = init.engines;
     $("demo").hidden = !init.demo;
     state.launcherVersion = init.version;
     setVersionFooter(init.smp || []);
@@ -613,12 +739,22 @@ function browserMock() {
   let mockRestore = false;
   let mockUpdated = false;
   let prompt = 0;
+  let mockHeap = 0;
   const pending = {};
+  const memory = ["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
+  const victory = [["memory", memory], ["fps", ["1", "0"]]];
   const commands = {
     init: () => ({ nickname: "", favorites, demo: true, project: "cool_fox", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile",
+      engines: {},
+      engine_options: [["larp", [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
+        ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["fps", ["1", "0"]], ["diagnostics", ["1"]]]],
+        ["cool_fox", [["memory", memory]]], ["hydra", victory], ["darner", victory], ["kemerd", victory], ["neptune", []]],
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
+    save_engine_option: () => null,
+    shader_heap: () => ({ available: true, mb: mockHeap }),
+    set_shader_heap: ({ mb }) => ({ available: true, mb: (mockHeap = mb) }),
     save_update_mode: ({ mode }) => localStorage.setItem("smp-update-mode", mode),
     check_update: () => (mockUpdated ? { available: null, installed: "9.9.9" } : { installed: null, available: { version: "9.9.9", size: 90177536, tried: false,
       notes: { ru: "Установщик и обновления лаунчера.", en: "Installer and launcher updates." } } }),

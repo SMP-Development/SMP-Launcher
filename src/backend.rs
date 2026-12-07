@@ -133,6 +133,13 @@ impl Backend {
         }
     }
 
+    /// larp of the newest installed SMP version that has it: its `nv-profile` command sets the
+    /// NVIDIA shader heap.
+    pub fn larp(&self) -> Option<PathBuf> {
+        let Backend::Versions(v) = self else { return None };
+        v.store.installed().into_iter().map(|version| v.store.dir(version).join("larp").join("larp.exe")).find(|exe| exe.is_file())
+    }
+
     pub fn versions(&self) -> Result<&Versions, String> {
         match self {
             Backend::Versions(v) => Ok(v),

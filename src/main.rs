@@ -5,6 +5,7 @@
 
 mod address;
 mod backend;
+mod engines;
 mod i18n;
 mod store;
 mod updates;
@@ -12,6 +13,7 @@ mod versions;
 
 use address::endpoint;
 use i18n::{tr, trf};
+use engines::{Engines, ShaderHeap};
 use backend::{Backend, Bridge, Catalog, Hooks, VersionAction, VersionInventory, Versions};
 use serde::Serialize;
 use std::collections::HashMap;
@@ -130,6 +132,9 @@ struct Launcher {
     shared: Arc<Shared>,
     catalog: Mutex<Option<Catalog>>,
     demo: bool,
+    engines: Mutex<Engines>,
+    /// `None` in the mockup: nothing is written.
+    engines_path: Option<PathBuf>,
     updater: Updater,
     /// Version that already replaced SMP.exe in this run; it starts after a restart.
     updated: Mutex<Option<String>>,
@@ -173,6 +178,9 @@ struct Init {
     update_mode: String,
     /// This build knows where its updates come from.
     updates: bool,
+    /// Chosen options of the runtimes, and all the options there are.
+    engines: Engines,
+    engine_options: &'static [(&'static str, &'static [(&'static str, &'static [&'static str])])],
 }
 
 #[tauri::command]
@@ -192,6 +200,8 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
         lang: i18n::code(),
         update_mode: update_mode(&store),
         updates: state.updater.configured(),
+        engines: state.engines.lock().unwrap().clone(),
+        engine_options: engines::OPTIONS,
     })
 }
 
@@ -269,6 +279,32 @@ fn save_resolution(state: State<Launcher>, resolution: String) -> Result<(), Str
         return Err(tr!("Выберите разрешение из списка.", "Choose a resolution from the list.").into());
     }
     state.store.lock().unwrap().save("resolution", &resolution)
+}
+
+/// An empty value returns the option to the runtime's own default. Applies to the next game start.
+#[tauri::command]
+fn save_engine_option(state: State<Launcher>, engine: String, option: String, value: String) -> Result<(), String> {
+    let mut current = state.engines.lock().unwrap();
+    let mut next = current.clone();
+    engines::set(&mut next, &engine, &option, &value)?;
+    if let Some(path) = &state.engines_path {
+        engines::save(path, &next)?;
+    }
+    *current = next;
+    Ok(())
+}
+
+#[tauri::command]
+async fn shader_heap(state: State<'_, Launcher>) -> Result<ShaderHeap, String> {
+    let backend = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || engines::shader_heap(backend.larp())).await.map_err(|e| e.to_string())
+}
+
+/// Windows shows its own request for administrator rights.
+#[tauri::command]
+async fn set_shader_heap(state: State<'_, Launcher>, mb: u32) -> Result<ShaderHeap, String> {
+    let backend = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || engines::set_shader_heap(backend.larp(), mb)).await.map_err(|e| e.to_string())?
 }
 
 /// auto: download and install in the background; notify: offer it; off: check only by hand.
@@ -531,7 +567,10 @@ fn main() {
         rfd::MessageDialog::new().set_title("SMP Launcher").set_description(&e).show();
         std::process::exit(1)
     });
+    let engines_path = (!demo).then(|| data_dir().join("engines.json"));
     let launcher = Launcher {
+        engines: Mutex::new(engines_path.as_deref().map(engines::load).unwrap_or_default()),
+        engines_path,
         store: Mutex::new(store),
         backend: Arc::new(backend),
         shared: shared.clone(),
@@ -557,6 +596,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             init, listings, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
             answer_credentials, connect, version_inventory, change_version,
+            save_engine_option, shader_heap, set_shader_heap,
             save_update_mode, check_update, install_update, restart_launcher
         ])
         .run(tauri::generate_context!())
