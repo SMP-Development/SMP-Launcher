@@ -78,6 +78,14 @@ fn tail(path: &Path) -> Option<Vec<u8>> {
     Some(out)
 }
 
+/// The SMP plugin and ScriptHook log in the game folder, which `prepared-client.json` names.
+fn plugin_log(data: &Path) -> Option<PathBuf> {
+    let text = fs::read_to_string(data.join("prepared-client.json")).ok()?;
+    let config: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).ok()?;
+    let log = Path::new(config.get("game_dir")?.as_str()?).join("shvi").join("shvi.log");
+    log.is_file().then_some(log)
+}
+
 /// The logs that go into a report, as (name in the archive, file). Only logs and the runtime
 /// options: no game saves, no settings database, no keys.
 pub fn collect(data: &Path) -> Vec<(String, PathBuf)> {
@@ -96,6 +104,9 @@ pub fn collect(data: &Path) -> Vec<(String, PathBuf)> {
         .filter(|p| p.is_file())
         .map(|p| (p.strip_prefix(data).unwrap_or(&p).to_string_lossy().replace('\\', "/"), p))
         .collect();
+    if let Some(log) = plugin_log(data) {
+        out.push(("game/shvi.log".into(), log));
+    }
     // The title's own crash notes, one folder per world profile.
     for world in fs::read_dir(&session).into_iter().flatten().flatten() {
         let name = world.file_name().to_string_lossy().into_owned();
@@ -190,6 +201,10 @@ mod tests {
         fs::write(data.join("session/smp-open-world-ab/7952987A/temp/game-1.crash.log"), b"note").unwrap();
         fs::write(data.join("session/smp-open-world-ab/7952987A/save.dat"), b"secret").unwrap();
         fs::write(data.join("launcher.sqlite"), b"settings").unwrap();
+        fs::create_dir_all(data.join("title/shvi")).unwrap();
+        fs::write(data.join("title/shvi/shvi.log"), b"plugin").unwrap();
+        let config = serde_json::json!({ "game_dir": data.join("title") });
+        fs::write(data.join("prepared-client.json"), config.to_string()).unwrap();
         let crash = pending(&data, 0, now).unwrap();
         assert_eq!(crash.engine, "larp");
         assert_eq!(pending(&data, crash.time, now), None, "an answered crash is not offered again");
@@ -198,6 +213,7 @@ mod tests {
         let mut names: Vec<_> = collect(&data).into_iter().map(|f| f.0).collect();
         names.sort();
         assert_eq!(names, [
+            "game/shvi.log",
             "session/crash-larp.log",
             "session/launcher-game.previous.log",
             "session/smp-open-world-ab/7952987A/crashes.log",
@@ -210,7 +226,7 @@ mod tests {
         let info: serde_json::Value = serde_json::from_str(&info).unwrap();
         assert_eq!(info["note"], "упало при входе");
         assert_eq!(info["crash"]["engine"], "larp");
-        assert_eq!(zip.len(), 5);
+        assert_eq!(zip.len(), 6);
         let _ = fs::remove_dir_all(&data);
     }
 
