@@ -1,14 +1,15 @@
 # Rebuilds dist\SMP.exe: the HTML panels of the gamemode (server-ui\ in the bundle) and,
 # optionally, the launcher, the SMP version manifest and the release index address.
-# Everything else in the bundle (game runtime, SHVI, adapter, service) is taken unchanged from the
+# Everything else in the bundle (game runtime, SHVI unless -Plugin, adapter, service) is taken unchanged from the
 # current dist\SMP.exe, so this needs neither the closed SMP workspace nor a game build.
 #   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\absolute-rp\ui]
-#       [-Launcher target\release\smp-launcher.exe] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
+#       [-Launcher target\release\smp-launcher.exe] [-Plugin smp-world.asi] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
 param(
     [string]$Ui = "",          # default: ..\absolute-rp\ui next to this repository
     [string]$Player = "",      # default: dist\SMP.exe
     [string]$Out = "",         # default: overwrite -Player
     [string]$Launcher = "",    # a built smp-launcher.exe to put into the bundle
+    [string]$Plugin = "",      # a built smp-world.asi (SMP adapters/gta6/shvi) to put into the bundle
     [string]$Version = "",     # writes smp-version.json (service python/SMP-Host.exe catalog)
     [string]$ReleasesUrl = "", # writes releases-url.txt: where the launcher looks for SMP versions
     [string]$ServerAddress = "", # writes server-address.txt: the default server, IPv4:port
@@ -23,6 +24,7 @@ if (-not $Out) { $Out = $Player }
 $Ui = (Resolve-Path $Ui).Path
 $Player = (Resolve-Path $Player).Path
 if ($Launcher) { $Launcher = (Resolve-Path $Launcher).Path }
+if ($Plugin) { $Plugin = (Resolve-Path $Plugin).Path }
 if ($Version -and $Version -notmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { throw "Version must be major.minor.patch: $Version" }
 if ($ReleasesUrl -and $ReleasesUrl -notmatch '^https://') { throw "The release index must be an https:// address." }
 if ($ServerAddress -and $ServerAddress -notmatch '^\d{1,3}(\.\d{1,3}){3}:\d{1,5}$') { throw "The server address must be IPv4:port: $ServerAddress" }
@@ -80,6 +82,13 @@ try {
             $zip.GetEntry("smp-launcher.exe").Delete()
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Launcher, "smp-launcher.exe", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
             Write-Host "smp-launcher.exe: $Launcher"
+        }
+        if ($Plugin) {
+            $entry = $zip.GetEntry("shvi/plugins/smp-world.asi")
+            if (-not $entry) { throw "$Player has no shvi/plugins/smp-world.asi." }
+            $entry.Delete()
+            [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $Plugin, "shvi/plugins/smp-world.asi", [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+            Write-Host "shvi/plugins/smp-world.asi: $Plugin"
         }
         if ($Version) {
             Set-Entry "smp-version.json" ('{"version":"' + $Version + '","service":["python/SMP-Host.exe","catalog"]}')
