@@ -30,6 +30,23 @@ pub struct Listing {
     pub smp: Option<String>,
 }
 
+/// Players on a server now and the number of its slots.
+#[derive(Debug, Clone, Copy, Serialize, PartialEq)]
+pub struct Online {
+    pub players: u32,
+    pub max: u32,
+}
+
+impl Online {
+    /// `players` and `max_players` of a `probe` answer. Services and servers that predate these
+    /// fields leave them out.
+    fn from_value(v: &Value) -> Option<Self> {
+        let number = |key: &str| v.get(key)?.as_u64()?.try_into().ok();
+        let online = Online { players: number("players")?, max: number("max_players")? };
+        (online.players <= online.max && online.max <= 100_000).then_some(online)
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, PartialEq)]
 pub struct Catalog {
     pub hosted: Vec<Listing>,
@@ -123,6 +140,22 @@ impl Backend {
                 Catalog::from_value(&v.current()?.request(json!({"op": "listings"}), Some(LISTINGS_TIMEOUT))?)
             }
         }
+    }
+
+    /// The online of one server, asked through the SMP service. `None` when it is unknown: the
+    /// server does not answer, needs an invitation or does not report its players.
+    pub fn online(&self, host: &str, port: u16) -> Option<Online> {
+        let probe = json!({"op": "probe", "host": host, "port": port});
+        let answer = match self {
+            Backend::Demo(_) => match port {
+                7777 => json!({"players": 42, "max_players": 150}),
+                7778 => json!({"players": 0, "max_players": 32}),
+                _ => return None,
+            },
+            Backend::Bridge(b) => b.request(probe, Some(PROBE_TIMEOUT)).ok()?,
+            Backend::Versions(v) => v.current().ok()?.request(probe, Some(PROBE_TIMEOUT)).ok()?,
+        };
+        Online::from_value(&answer)
     }
 
     /// Installed SMP versions, newest first (empty without `--versions`).
@@ -788,6 +821,11 @@ for line in sys.stdin:
         let b = Backend::Bridge(Bridge::new(python, vec!["-I".into(), script.into()], hooks));
         let catalog = b.listings().unwrap();
         assert_eq!(catalog.hosted[0].address, "127.0.0.1:7777");
+        assert_eq!(b.online("127.0.0.1", 7777), Some(Online { players: 42, max: 150 }));
+        // A server without these numbers, and one that does not answer.
+        assert_eq!((b.online("127.0.0.1", 7778), b.online("127.0.0.1", 7779)), (None, None));
+        assert_eq!(Online::from_value(&json!({"players": 5, "max_players": 4})), None);
+        assert_eq!(Online::from_value(&json!({"players": -1, "max_players": 4})), None);
         b.launch("127.0.0.1", 7777, "Тони", None, "640x360", "cool_fox", None, &|_| {}).unwrap();
         assert_eq!(rx.recv_timeout(Duration::from_secs(10)).unwrap(), (0, None));
         let Backend::Bridge(bridge) = &b else { unreachable!() };

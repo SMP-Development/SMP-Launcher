@@ -14,7 +14,7 @@ mod versions;
 use address::endpoint;
 use i18n::{tr, trf};
 use engines::{Engines, ShaderHeap};
-use backend::{Backend, Bridge, Catalog, Hooks, VersionAction, VersionInventory, Versions};
+use backend::{Backend, Bridge, Catalog, Hooks, Online, VersionAction, VersionInventory, Versions};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -213,6 +213,17 @@ async fn listings(state: State<'_, Launcher>) -> Result<Catalog, String> {
         .map_err(|e| e.to_string())?;
     *state.catalog.lock().unwrap() = result.as_ref().ok().cloned();
     result
+}
+
+/// Players and slots of one server in the list; `None` when unknown. Banned servers are not asked.
+#[tauri::command]
+async fn online(state: State<'_, Launcher>, address: String) -> Result<Option<Online>, String> {
+    let ep = endpoint(&address)?;
+    if state.catalog.lock().unwrap().as_ref().is_some_and(|c| c.banned(&ep.address)) {
+        return Ok(None);
+    }
+    let backend = state.backend.clone();
+    tauri::async_runtime::spawn_blocking(move || backend.online(&ep.host, ep.port)).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -594,7 +605,7 @@ fn main() {
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
-            init, listings, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
+            init, listings, online, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
             answer_credentials, connect, version_inventory, change_version,
             save_engine_option, shader_heap, set_shader_heap,
             save_update_mode, check_update, install_update, restart_launcher

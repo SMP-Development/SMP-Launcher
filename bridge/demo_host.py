@@ -28,6 +28,13 @@ class DemoBackend:
             {"address": "127.0.0.1:7778", "name": "Test server · demo service"},
         ], "bans": []}
 
+    def probe(self, host, port):
+        if port == 7777:
+            return {"smp": "0.9.0", "players": 42, "max_players": 150}
+        if port == 7778:
+            return {"smp": "0.3.1"}
+        raise ConnectionError("No answer")
+
     def launch(self, host, port, nickname, credentials_path, resolution=None):
         import smp_account_ui
         if nickname == "бан":

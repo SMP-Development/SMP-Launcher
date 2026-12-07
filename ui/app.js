@@ -17,6 +17,8 @@ const state = {
   catalog: null,
   favorites: [],
   selected: { hosted: null, favorites: null },
+  // address -> { players, max }, or null when the server does not say.
+  online: new Map(),
   loading: false,
   playing: false,
   prompts: [],
@@ -64,6 +66,19 @@ const message = (e) => (typeof e === "string" ? e : (e && e.message) || t("error
 // "0.3" -> " · SMP 0.3": the SMP line the server requires, when the catalog says so.
 const line = (r) => (r.smp ? " · SMP " + r.smp : "");
 
+// The online of every listed server, each shown as its answer comes.
+async function loadOnline() {
+  const known = [...(state.catalog ? state.catalog.hosted : []), ...state.favorites];
+  const addresses = [...new Set(known.map((r) => r.address))];
+  for (const address of state.online.keys()) if (!addresses.includes(address)) state.online.delete(address);
+  await Promise.all(addresses.map(async (address) => {
+    const online = await invoke("online", { address }).catch(() => null);
+    const old = state.online.get(address);
+    state.online.set(address, online);
+    if (JSON.stringify(old) !== JSON.stringify(online)) render();
+  }));
+}
+
 // keepStatus: refresh the list without clearing the session result ("Session ended.").
 async function refresh(keepStatus = false) {
   if (state.loading) return;
@@ -80,6 +95,7 @@ async function refresh(keepStatus = false) {
   state.loading = false;
   $("refresh").disabled = false;
   render();
+  loadOnline();
 }
 
 async function reloadFavorites() {
@@ -101,8 +117,11 @@ function render() {
       li.setAttribute("role", "option");
       li.dataset.address = r.address;
       li.setAttribute("aria-selected", String(r.address === state.selected[state.tab]));
-      li.setAttribute("aria-label", `${r.name}, ${r.address}${line(r)}, ${a.text}`);
-      for (const [cls, text] of [["name", r.name], ["addr", r.address], ["state " + a.cls, a.text]]) {
+      const n = state.online.get(r.address);
+      const online = n ? t("online.of", n) : t("online.unknown");
+      li.setAttribute("aria-label", `${r.name}, ${r.address}${line(r)}, ${n ? t("online.aria", n) : t("online.aria.unknown")}, ${a.text}`);
+      for (const [cls, text] of [["name", r.name], ["addr", r.address],
+        ["online " + (n ? (n.players ? "" : "empty-server") : "unknown"), online], ["state " + a.cls, a.text]]) {
         const span = document.createElement("span");
         span.className = cls;
         span.textContent = text;
@@ -148,6 +167,13 @@ function render() {
     const a = access(sel.address);
     $("sel-name").textContent = sel.name;
     $("sel-address").textContent = `${sel.address}${line(sel)} · ${a.text}`;
+    const n = state.online.get(sel.address);
+    if (n) {
+      const online = document.createElement("span");
+      online.className = "sel-online";
+      online.textContent = t("online.sel", n);
+      $("sel-address").append(online);
+    }
     sign.textContent = a.sign;
     sign.className = "vacancy-sign " + (a.cls === "ok" ? "open" : a.cls);
   } else {
@@ -538,6 +564,7 @@ async function toggleFavorite() {
 async function addFavorite(text, name) {
   const address = await invoke("add_favorite", { text, name });
   await reloadFavorites();
+  loadOnline();
   state.selected.favorites = address;
   switchTab("favorites");
   setStatus(t("favorite.saved"));
@@ -727,6 +754,8 @@ listen("game-exited", (e) => {
   render();
   list.focus();
   refresh();
+  // The online goes stale; ask again while the player can see the list.
+  setInterval(() => { if (!document.hidden && !state.playing && !state.loading) loadOnline(); }, 60000);
 })();
 
 // To view ui/ in a regular browser without Tauri: the same commands in memory.
@@ -788,6 +817,7 @@ function browserMock() {
           ],
           bans: ["127.0.0.1:7779"],
         }), 250)),
+    online: ({ address }) => ({ "127.0.0.1:7777": { players: 42, max: 150 }, "127.0.0.1:7778": { players: 0, max: 32 } })[address] || null,
     favorites: () => favorites,
     add_favorite: ({ text, name }) => {
       const m = /^\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\s*$/.exec(text);

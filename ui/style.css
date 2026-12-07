@@ -165,7 +165,7 @@ input::placeholder { color: #6f6491; }
 .ghost:disabled { color: #6f6491; border-style: dashed; cursor: not-allowed; }
 .ghost:disabled:hover { border-color: var(--rule); }
 
-.head, .servers li { display: grid; grid-template-columns: minmax(0, 1fr) 170px 110px; gap: 16px; }
+.head, .servers li { display: grid; grid-template-columns: minmax(0, 1fr) 170px 88px 104px; gap: 16px; }
 .head {
   padding: 0 12px 8px; border-bottom: 1px solid var(--rule);
   font: 600 .88rem/1 var(--sign); letter-spacing: .04em; color: var(--muted); text-transform: uppercase;
@@ -181,6 +181,10 @@ input::placeholder { color: #6f6491; }
 .servers .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .servers .addr { font: 400 .98rem/1.5 var(--sign); color: var(--pool); overflow-wrap: anywhere; }
 .servers .addr small { display: block; font-size: .85rem; color: var(--sand-dim); }
+.servers .online { font: 600 .98rem/1.5 var(--sign); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.servers .online.empty-server { color: var(--sand-dim); }
+.servers .online.unknown { color: var(--muted); }
+.sel-online { display: block; color: var(--sand); }
 .servers .state { font: 600 .9rem/1.5 var(--sign); color: var(--sand-dim); }
 .servers .state.banned { color: var(--neon); }
 .servers .state.unknown { color: var(--muted); }
@@ -281,7 +285,7 @@ label.option small { color: var(--sand-dim); font-size: .88rem; }
   .video-mode[for="resolution"] { grid-row: 4; }
   .selected .btn { grid-column: 2; grid-row: 1 / 3; min-width: 0; }
   .status { grid-column: 1 / -1; min-height: 0; margin-top: 8px; }
-  .head, .servers li { grid-template-columns: minmax(0, 1fr) 150px 92px; }
+  .head, .servers li { grid-template-columns: minmax(0, 1fr) 150px 76px 92px; gap: 12px; }
   .engine-option { grid-template-columns: minmax(0, 1fr) 160px; }
   .keys { display: none; }
 }

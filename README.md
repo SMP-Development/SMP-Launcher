@@ -133,7 +133,7 @@ Launcher → service:
 | Message | Response |
 |---|---|
 | `{"id":1,"op":"listings"}` | `{"id":1,"ok":{"hosted":[{"address":"IP:port","name":"…","smp":"0.3"}],"bans":[{"address":"IP:port"}]}}`; `smp` (optional) is the SMP line the server requires |
-| `{"id":3,"op":"probe","host":"1.2.3.4","port":7777}` | `{"id":3,"ok":{"smp":"0.3.1"}}`: the SMP version of a server outside the catalog (several versions, below) |
+| `{"id":3,"op":"probe","host":"1.2.3.4","port":7777}` | `{"id":3,"ok":{"smp":"0.3.1","players":42,"max_players":150}}`: the SMP version of a server outside the catalog (several versions, below) and its online for the server list; `players` and `max_players` are optional |
 | `{"id":2,"op":"launch","host":"1.2.3.4","port":7777,"nickname":"…","credentials":"C:\\…" \| null}` | `{"id":2,"ok":{"session":1}}` |
 | `{"reply":5,"password":"…","gender":0}` or `{"reply":5,"cancel":true}` | reply to `credentials` |
 
