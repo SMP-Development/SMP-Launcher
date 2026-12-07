@@ -10,7 +10,7 @@ const state = {
   tab: "hosted",
   // The Engines tab is open; tab keeps the server list that Connect uses.
   engines: false,
-  engine: "cool_fox",
+  engine: "larp",
   engineOptions: [],
   engineValues: {},
   heap: null,
@@ -182,6 +182,7 @@ function render() {
     sign.textContent = "NO SIGNAL";
     sign.className = "vacancy-sign";
   }
+  $("loader-note").hidden = $("project").value !== "larp";
   $("connect").disabled = state.playing || !sel;
   $("project").disabled = state.playing;
   $("resolution").disabled = state.playing;
@@ -697,6 +698,7 @@ $("connect").addEventListener("click", connect);
 $("favorite").addEventListener("click", toggleFavorite);
 $("refresh").addEventListener("click", () => refresh());
 $("project").addEventListener("change", () => {
+  render();
   if (state.engines) showEngine($("project").value);
   invoke("save_project", { project: $("project").value }).catch(e => setStatus(message(e), true));
 });
@@ -773,7 +775,7 @@ function browserMock() {
   const memory = ["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
   const victory = [["memory", memory], ["fps", ["1", "0"]]];
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, project: "cool_fox", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
+    init: () => ({ nickname: "", favorites, demo: true, project: "larp", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile",
       engines: {},

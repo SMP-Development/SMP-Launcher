@@ -192,7 +192,7 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
             .unwrap_or_else(|| std::env::var("SMP_NICKNAME").unwrap_or_default()),
         favorites: store.favorites()?,
         resolution: store.setting("resolution").filter(|s| RESOLUTIONS.contains(&s.as_str())).unwrap_or_else(|| "profile".into()),
-        project: store.setting("project").filter(|p| valid_project(p)).unwrap_or_else(|| "cool_fox".into()),
+        project: store.setting("project").filter(|p| valid_project(p)).unwrap_or_else(|| DEFAULT_PROJECT.into()),
         resolutions: RESOLUTIONS,
         demo: state.demo,
         version: env!("CARGO_PKG_VERSION"),
@@ -273,6 +273,9 @@ fn save_nickname(state: State<Launcher>, nickname: String) -> Result<(), String>
 }
 
 const RESOLUTIONS: &[&str] = &["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"];
+
+/// The runtime of a player who has not chosen one.
+const DEFAULT_PROJECT: &str = "larp";
 
 fn valid_project(project: &str) -> bool {
     matches!(project, "cool_fox" | "hydra" | "darner" | "kemerd" | "neptune" | "larp")
@@ -428,7 +431,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
             state.store.lock().unwrap().setting(&format!("tls/{}", ep.address)).filter(|dir| has_tls(dir))
         })
     };
-    let project = project.or_else(|| state.store.lock().unwrap().setting("project")).unwrap_or_else(|| "cool_fox".into());
+    let project = project.or_else(|| state.store.lock().unwrap().setting("project")).unwrap_or_else(|| DEFAULT_PROJECT.into());
     if !valid_project(&project) { return Err(tr!("Неизвестный проект запуска", "Unknown game loader").into()); }
     let resolution = {
         let store = state.store.lock().unwrap();

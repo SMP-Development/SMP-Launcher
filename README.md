@@ -30,7 +30,7 @@ The favorites database uses the same SQLite schema, so the old database opens as
 
 ## Runtime selection
 
-The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. The portable client includes cool_fox (the default), VIctory-Hydra, Darner (formerly VIctory-NVIDIA), Kemerd's Broadside-RT (formerly VIctory-NVIDIA-RT), Project Neptune VI and larp (larpcity/larp, formerly gamingwithhomie/larp). Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
+The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. A player who has not chosen a runtime gets larp. The portable client includes larp (larpcity/larp, formerly gamingwithhomie/larp), cool_fox, VIctory-Hydra, Darner (formerly VIctory-NVIDIA), Kemerd's Broadside-RT (formerly VIctory-NVIDIA-RT) and Project Neptune VI. Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
 
 ## Game resolution
 
