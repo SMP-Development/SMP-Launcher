@@ -1,9 +1,9 @@
 # Rebuilds dist\SMP.exe: the HTML panels of the gamemode (server-ui\ in the bundle) and,
 # optionally, the launcher, the SMP version manifest and the release index address.
-# Everything else in the bundle (game runtime, SHVI unless -Plugin, -Core or -Natives, adapter, service) is taken unchanged from the
+# Everything else in the bundle (game runtime, SHVI unless -Plugin, -Core or -Natives, adapter unless -Adapter, service) is taken unchanged from the
 # current dist\SMP.exe, so this needs neither the closed SMP workspace nor a game build.
 #   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\absolute-rp\ui]
-#       [-Launcher target\release\smp-launcher.exe] [-Plugin smp-world.asi] [-Core shvi_core.dll -Natives native_table_full.json -Module playtest_entry.pyd] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
+#       [-Launcher target\release\smp-launcher.exe] [-Plugin smp-world.asi] [-Core shvi_core.dll -Natives native_table_full.json -Module playtest_entry.pyd] [-Adapter FOLDER] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
 param(
     [string]$Ui = "",          # default: ..\absolute-rp\ui next to this repository
     [string]$Player = "",      # default: dist\SMP.exe
@@ -13,6 +13,7 @@ param(
     [string]$Core = "",        # a built shvi_core.dll (SMP work/empty-map/scripthook-owner-queue)
     [string]$Natives = "",     # its native table for title build 1794606036
     [string]$Module = "",      # playtest_entry.pyd that pins the hash of that shvi_core.dll
+    [string]$Adapter = "",     # a folder with rebuilt *.pyd of SMP adapters/gta6; only the files in it are replaced
     [string]$Version = "",     # writes smp-version.json (service python/SMP-Host.exe catalog)
     [string]$ReleasesUrl = "", # writes releases-url.txt: where the launcher looks for SMP versions
     [string]$ServerAddress = "", # writes server-address.txt: the default server, IPv4:port
@@ -34,6 +35,10 @@ if ($Core) {
     $Core = (Resolve-Path $Core).Path; $Natives = (Resolve-Path $Natives).Path; $Module = (Resolve-Path $Module).Path
     $coreHash = (Get-FileHash -Algorithm SHA256 $Core).Hash.ToLower()
     if (-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($Module)).Contains($coreHash)) { throw "$Module does not name $Core ($coreHash)." }
+}
+if ($Adapter) {
+    $adapterModules = @(Get-ChildItem -LiteralPath $Adapter -File -Filter "*.pyd")
+    if (-not $adapterModules) { throw "$Adapter has no .pyd files." }
 }
 if ($Version -and $Version -notmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { throw "Version must be major.minor.patch: $Version" }
 if ($ReleasesUrl -and $ReleasesUrl -notmatch '^https://') { throw "The release index must be an https:// address." }
@@ -98,6 +103,9 @@ try {
             "shvi/shvi_core.dll" = $Core
             "shvi/natives/1794606036.json" = $Natives
             "app/playtest_entry.pyd" = $Module
+        }
+        if ($Adapter) {
+            foreach ($f in $adapterModules) { $parts["app/work/SMP-Absolute-RP/smp/adapters/gta6/$($f.Name)"] = $f.FullName }
         }
         foreach ($name in $parts.Keys) {
             if (-not $parts[$name]) { continue }
