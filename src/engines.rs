@@ -14,8 +14,6 @@ const MEMORY: &[&str] = &["3072", "4096", "5120", "6144", "7168", "8192", "10240
 
 const ON_OFF: &[&str] = &["1", "0"];
 type Options = &'static [(&'static str, &'static [&'static str])];
-/// The options of VIctory-Hydra, Darner and Broadside-RT.
-const VICTORY: Options = &[("memory", MEMORY), ("fps", ON_OFF)];
 /// Every runtime with its options and their values, in the order of the window.
 /// An option without a stored value is left to the runtime.
 pub const OPTIONS: &[(&str, Options)] = &[
@@ -29,10 +27,6 @@ pub const OPTIONS: &[(&str, Options)] = &[
         ("diagnostics", &["1"]),
     ]),
     ("cool_fox", &[("memory", MEMORY)]),
-    ("hydra", VICTORY),
-    ("darner", VICTORY),
-    ("kemerd", VICTORY),
-    ("neptune", &[]),
 ];
 
 fn values(engine: &str, option: &str) -> Option<&'static [&'static str]> {
@@ -81,10 +75,9 @@ pub fn save(path: &Path, engines: &Engines) -> Result<(), String> {
     std::fs::rename(&new, path).map_err(failed)
 }
 
-/// The heap is a driver setting per file name; the tool adds its own name, larp.exe, by itself.
-/// Not victory.exe: NVIDIA's own profile of another game (The Culling) holds that name, and a
-/// heap written there stays after `--remove`.
-const RUNTIMES: &[&str] = &["darner.exe"];
+/// The heap is a driver setting per file name; the tool covers its own name, larp.exe, by itself.
+/// Not victory.exe (cool_fox): NVIDIA's own profile of another game (The Culling) holds that name,
+/// and a heap written there stays after `--remove`.
 /// 1024 MB suits cards with up to 8 GB, 2048 MB larger ones; 0 returns the driver's default.
 const HEAPS: &[u32] = &[0, 1024, 2048];
 
@@ -114,9 +107,6 @@ fn arguments(mb: Option<u32>) -> Vec<String> {
         Some(0) => args.push("--remove".into()),
         Some(mb) => args.extend(["--mb".into(), mb.to_string()]),
         None => {}
-    }
-    if mb != Some(0) {
-        args.extend(RUNTIMES.iter().flat_map(|exe| ["--exe".to_owned(), (*exe).to_owned()]));
     }
     args
 }
@@ -244,15 +234,15 @@ mod tests {
         assert!(engines.is_empty());
         set(&mut engines, "larp", "streaming", "1800").unwrap();
         set(&mut engines, "larp", "window", "borderless").unwrap();
-        set(&mut engines, "darner", "memory", "6144").unwrap();
-        for (engine, option, value) in [("larp", "streaming", "1"), ("darner", "streaming", "1800"), ("neptune", "memory", "6144"), ("x", "memory", "")] {
+        set(&mut engines, "cool_fox", "memory", "6144").unwrap();
+        for (engine, option, value) in [("larp", "streaming", "1"), ("cool_fox", "streaming", "1800"), ("darner", "memory", "6144"), ("x", "memory", "")] {
             assert!(set(&mut engines, engine, option, value).is_err(), "{engine} {option} {value}");
         }
         save(&path, &engines).unwrap();
         save(&path, &engines).unwrap(); // replaces the file
         assert_eq!(load(&path), engines);
-        set(&mut engines, "darner", "memory", "").unwrap();
-        assert!(!engines.contains_key("darner") && engines["larp"].len() == 2);
+        set(&mut engines, "cool_fox", "memory", "").unwrap();
+        assert!(!engines.contains_key("cool_fox") && engines["larp"].len() == 2);
         std::fs::write(&path, r#"{"larp":{"streaming":"1800","fps":"7","old":"1"},"gone":{"memory":"4096"}}"#).unwrap();
         assert_eq!(serde_json::to_string(&load(&path)).unwrap(), r#"{"larp":{"streaming":"1800"}}"#);
         std::fs::write(&path, "{").unwrap();
@@ -263,11 +253,11 @@ mod tests {
     #[test]
     fn shader_heap_report() {
         let set = "larp.exe: profile \"Larp (shader heap)\", shader heap 1024 MiB (0x40000000)\r\n";
-        let unset = "darner.exe: in no profile, shader heap not set (the driver's 512 MiB)\r\n";
+        let unset = "larp.exe: in no profile, shader heap not set (the driver's 512 MiB)\r\n";
         assert_eq!(parse_heap(set), ShaderHeap { available: true, mb: 1024 });
         assert_eq!(parse_heap(&format!("{set}{unset}")), ShaderHeap { available: true, mb: 0 });
         assert_eq!(parse_heap(""), ShaderHeap { available: false, mb: 0 });
-        assert_eq!(arguments(Some(1024)).join(" "), "nv-profile --mb 1024 --exe darner.exe");
+        assert_eq!(arguments(Some(1024)).join(" "), "nv-profile --mb 1024");
         assert_eq!(arguments(Some(0)).join(" "), "nv-profile --remove");
         assert!(set_shader_heap(Some("larp.exe".into()), 4096).is_err());
         assert!(set_shader_heap(None, 1024).is_err());

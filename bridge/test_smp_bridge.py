@@ -110,7 +110,7 @@ class BridgeTests(unittest.TestCase):
     def test_selected_project_and_resolution_reach_the_same_launch(self):
         calls = []
         self.backend.launch = lambda *args, **options: calls.append(options) or Process(0)
-        for session, project in enumerate(("hydra", "darner", "kemerd", "neptune", "larp"), 1):
+        for session, project in enumerate(("larp",), 1):
             with self.subTest(project=project):
                 self.inp.put({"id": 27, "op": "launch_" + project, "host": "h", "port": 1,
                               "nickname": "n", "resolution": "640x360"})

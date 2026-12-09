@@ -30,7 +30,7 @@ The favorites database uses the same SQLite schema, so the old database opens as
 
 ## Runtime selection
 
-The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. A player who has not chosen a runtime gets larp. The portable client includes larp (larpcity/larp, formerly gamingwithhomie/larp), cool_fox, VIctory-Hydra, Darner (formerly VIctory-NVIDIA), Kemerd's Broadside-RT (formerly VIctory-NVIDIA-RT) and Project Neptune VI. Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
+The project selector above Connect chooses the runtime for the next game session. The selection is saved on this PC. A player who has not chosen a runtime gets larp. The portable client includes larp (larpcity/larp, formerly gamingwithhomie/larp) and cool_fox. A saved choice of an engine that is no longer shipped falls back to larp. Select the game folder once. Each runtime uses the SMP save profile. Switching renderers keeps their shader caches separate. The bundled runtime directory contains the pinned upstream revision and the SMP changes in its notice and source archive.
 
 ## Game resolution
 
@@ -42,7 +42,7 @@ The Engines tab holds the options of each runtime: the video memory limit, the f
 
 The launcher writes them to `%LOCALAPPDATA%\SMP\engines.json`, for example `{"larp": {"streaming": "1800"}}`. The SMP client reads the file when it starts the game and accepts only the options and values it knows, so the service protocol does not carry them. Clients that predate the file ignore it. The options are listed in `src/engines.rs` here and in `ENGINE_OPTIONS` of `prepared_game.py` in SMP; change both together.
 
-The same tab sets the NVIDIA shader heap for larp and Darner to 1024 or 2048 MB. The default of 512 MB is a common cause of the error 0x887A0005. The launcher runs `larp.exe nv-profile` of the newest installed SMP version, and Windows asks for administrator rights. Returning to the driver's default removes the driver profile.
+The same tab sets the NVIDIA shader heap for larp to 1024 or 2048 MB. The default of 512 MB is a common cause of the error 0x887A0005. The launcher runs `larp.exe nv-profile` of the newest installed SMP version, and Windows asks for administrator rights. Returning to the driver's default removes the driver profile.
 
 ## Language
 

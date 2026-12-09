@@ -837,7 +837,6 @@ function browserMock() {
   let mockHeap = 0;
   const pending = {};
   const memory = ["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
-  const victory = [["memory", memory], ["fps", ["1", "0"]]];
   const commands = {
     init: () => ({ nickname: "", favorites, demo: true, project: "larp", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
@@ -845,7 +844,7 @@ function browserMock() {
       engines: {},
       engine_options: [["larp", [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
         ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["fps", ["1", "0"]], ["diagnostics", ["1"]]]],
-        ["cool_fox", [["memory", memory]]], ["hydra", victory], ["darner", victory], ["kemerd", victory], ["neptune", []]],
+        ["cool_fox", [["memory", memory]]]],
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
     save_engine_option: () => null,
     shader_heap: () => ({ available: true, mb: mockHeap }),

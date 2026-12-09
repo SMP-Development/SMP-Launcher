@@ -110,7 +110,7 @@ class Bridge:
                 result=self.backend.probe(message["host"],port)
             elif op == "listings":
                 result = self.backend.listings()
-            elif op in ("launch", "launch_hydra", "launch_darner", "launch_kemerd", "launch_neptune", "launch_larp"):
+            elif op in ("launch", "launch_larp"):
                 port = message["port"]
                 if not isinstance(port, int) or isinstance(port, bool):
                     raise ValueError("Invalid port")
