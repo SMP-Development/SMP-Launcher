@@ -357,17 +357,25 @@ fn save_engine_option(state: State<Launcher>, engine: String, option: String, va
     Ok(())
 }
 
-/// The player picks the executable of an own build in a Windows dialog. Returns the stored path,
-/// or None when the dialog was closed. Applies to the next game start.
+/// An own build the player added, and the runtime it replaces.
+#[derive(Serialize)]
+struct OwnBuild {
+    engine: String,
+    path: String,
+}
+
+/// The player picks the executable of an own build in a Windows dialog. It is stored for the
+/// runtime it is a build of (its strings say which), which may not be `engine`, the one open in
+/// the window. Returns None when the dialog was closed. Applies to the next game start.
 #[tauri::command]
-async fn choose_own_build(window: tauri::Window, state: State<'_, Launcher>, engine: String) -> Result<Option<String>, String> {
+async fn choose_own_build(window: tauri::Window, state: State<'_, Launcher>, engine: String) -> Result<Option<OwnBuild>, String> {
     let checked = tauri::async_runtime::spawn_blocking(move || {
         let picked = rfd::FileDialog::new()
             .set_parent(&window)
-            .set_title(tr!("Своя сборка larp", "Your larp build"))
-            .add_filter("larp", &["exe"])
+            .set_title(tr!("Своя сборка движка", "Your engine build"))
+            .add_filter(tr!("Программа", "Program"), &["exe"])
             .pick_file();
-        picked.map(|exe| engines::check_own_build(&engine, &exe).map(|path| (engine, path))).transpose()
+        picked.map(|exe| engines::check_own_build(&engine, &exe)).transpose()
     })
     .await
     .map_err(|e| e.to_string())??;
@@ -379,7 +387,7 @@ async fn choose_own_build(window: tauri::Window, state: State<'_, Launcher>, eng
         engines::save(file, &next)?;
     }
     *current = next;
-    Ok(Some(path))
+    Ok(Some(OwnBuild { engine, path }))
 }
 
 #[tauri::command]

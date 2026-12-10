@@ -427,7 +427,10 @@ function switchTab(tab, focus) {
 
 // ---------- Engines: options of the game runtimes ----------
 // Rust owns the list of options and their values; here are only the labels.
-const engineName = (engine) => [...$("project").options].find((o) => o.value === engine)?.text || engine;
+// The option texts of the loader list are the engine names, marked when an own build replaces one.
+const engineName = (engine) => engine;
+// Engines a player may replace with an own build (OWN_BUILDS in engines.rs).
+const OWN_BUILDS = ["larp", "cool_fox"];
 
 function optionLabel(option, value) {
   if (!value) return t(option === "diagnostics" ? "value.off" : "value.default");
@@ -476,35 +479,50 @@ function showEngine(engine) {
     return row;
   }));
   $("engine-first").hidden = engine !== "larp";
-  $("engine-own").hidden = engine !== "larp";
+  $("engine-own").hidden = !OWN_BUILDS.includes(engine);
   renderOwnBuild();
   $("engine-note").textContent = t(options.length ? "engines.note" : "engines.none", { engine: engineName(engine) });
 }
 
-// A player's own larp build: the launcher checks it carries SMP's patch before storing its path.
+// A player's own engine build: the launcher checks it carries SMP's patch and which runtime it is
+// a build of before storing its path for that runtime.
 function renderOwnBuild() {
-  const path = state.engineValues.larp?.runtime || "";
-  $("own-path").textContent = path ? t("own.path", { path }) : t("own.bundled");
+  const engine = state.engine;
+  const path = state.engineValues[engine]?.runtime || "";
+  $("own-title").textContent = t("own.title", { engine: engineName(engine) });
+  $("own-path").textContent = path ? t("own.path", { path }) : t("own.bundled." + engine);
   $("own-reset").disabled = !path;
+  renderLoaders();
+}
+
+// The loader list says which engines start an own build.
+function renderLoaders() {
+  for (const option of $("project").options) {
+    option.text = state.engineValues[option.value]?.runtime ? t("own.mark", { engine: option.value }) : option.value;
+  }
 }
 
 async function chooseOwnBuild() {
   status("engine-status", "");
+  const asked = state.engine;
   try {
-    const path = await invoke("choose_own_build", { engine: "larp" });
-    if (!path) return;
-    (state.engineValues.larp ||= {}).runtime = path;
-    renderOwnBuild();
-    status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
+    const own = await invoke("choose_own_build", { engine: asked });
+    if (!own) return;
+    (state.engineValues[own.engine] ||= {}).runtime = own.path;
+    if (own.engine !== asked) showEngine(own.engine);
+    else renderOwnBuild();
+    const saved = t(state.playing ? "engines.saved.playing" : "engines.saved");
+    status("engine-status", own.engine === asked ? saved : t("own.moved", { engine: engineName(own.engine) }) + " " + saved);
   } catch (e) {
     status("engine-status", message(e), true);
   }
 }
 
 async function resetOwnBuild() {
+  const engine = state.engine;
   try {
-    await invoke("save_engine_option", { engine: "larp", option: "runtime", value: "" });
-    if (state.engineValues.larp) delete state.engineValues.larp.runtime;
+    await invoke("save_engine_option", { engine, option: "runtime", value: "" });
+    if (state.engineValues[engine]) delete state.engineValues[engine].runtime;
     renderOwnBuild();
     status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
   } catch (e) {
@@ -839,6 +857,7 @@ $("send-logs").addEventListener("click", async () => {
     state.favorites = init.favorites;
     state.engineOptions = init.engine_options;
     state.engineValues = init.engines;
+    renderLoaders();
     $("demo").hidden = !init.demo;
     state.launcherVersion = init.version;
     setVersionFooter(init.smp || []);
@@ -882,7 +901,9 @@ function browserMock() {
         ["cool_fox", [["memory", memory]]]],
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
     save_engine_option: () => null,
-    choose_own_build: () => "D:\\Mods\\larp-smp\\larp.exe",
+    // The mock treats a pick under larp as a cool_fox fork, to show the move to the other engine.
+    choose_own_build: ({ engine }) => (engine === "larp" ? { engine: "cool_fox", path: "D:\\Mods\\victory-fork\\victory.exe" }
+      : { engine, path: "D:\\Mods\\victory-fork\\victory.exe" }),
     shader_heap: () => ({ available: true, mb: mockHeap }),
     set_shader_heap: ({ mb }) => ({ available: true, mb: (mockHeap = mb) }),
     save_update_mode: ({ mode }) => localStorage.setItem("smp-update-mode", mode),
