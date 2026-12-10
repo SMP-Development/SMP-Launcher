@@ -18,11 +18,30 @@ type Options = &'static [(&'static str, &'static [&'static str])];
 /// An option without a stored value is left to the runtime.
 pub const OPTIONS: &[(&str, Options)] = &[
     ("larp", &[
+        // Memory
         ("streaming", &["1200", "1500", "1800", "2000", "2500", "3000"]),
         ("textures", &["0", "1", "2"]),
         ("memory", MEMORY),
+        // Picture
         ("frame_rate", &["30", "40", "60"]),
         ("window", &["windowed", "borderless"]),
+        ("upscaler", &["off", "dlss", "fsr", "dittosr"]),
+        ("upscaler_scale", &["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]),
+        ("sharpening", &["off", "0.25", "0.5", "0.75", "1"]),
+        ("frame_generation", &["off", "2x", "3x", "4x"]),
+        ("reflex", &["off", "on", "boost"]),
+        ("hdr", ON_OFF),
+        // Controls
+        ("controls", &["auto", "mnk", "pad"]),
+        ("mouse_sens", &["0.5", "0.75", "1.25", "1.5", "2.0"]),
+        ("invert_y", ON_OFF),
+        ("prompts", &["auto", "keys", "xbox", "playstation"]),
+        ("keyboard_driving", ON_OFF),
+        ("lmb_melee", ON_OFF),
+        ("vehicle_camera", &["1", "auto", "0"]),
+        // Performance and diagnostics
+        ("shader_threads", &["low", "medium", "high", "max"]),
+        ("audio_lock", ON_OFF),
         ("fps", ON_OFF),
         ("diagnostics", &["1"]),
     ]),

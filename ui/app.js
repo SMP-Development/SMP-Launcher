@@ -13,6 +13,8 @@ const state = {
   engine: "larp",
   engineOptions: [],
   engineValues: {},
+  // The player's own flags per runtime that takes them (flags.rs): { text, count, skipped }.
+  engineFlags: {},
   heap: null,
   catalog: null,
   favorites: [],
@@ -432,12 +434,20 @@ const engineName = (engine) => engine;
 // Engines a player may replace with an own build (OWN_BUILDS in engines.rs).
 const OWN_BUILDS = ["larp", "cool_fox"];
 
+// Options whose values are "1" and "0".
+const ON_OFF = ["fps", "diagnostics", "hdr", "invert_y", "keyboard_driving", "lmb_melee", "audio_lock"];
+// The option that starts each group of the larp options, and the group's heading.
+const OPTION_GROUPS = { streaming: "group.memory", frame_rate: "group.picture", controls: "group.controls", shader_threads: "group.performance" };
+
 function optionLabel(option, value) {
   if (!value) return t(option === "diagnostics" ? "value.off" : "value.default");
   if (["memory", "streaming"].includes(option)) return t("value.mb", { value });
   if (option === "frame_rate") return t("value.fps", { value });
-  if (option === "fps" || option === "diagnostics") return t(value === "1" ? "value.on" : "value.off");
-  return t(`value.${option}.${value}`);
+  if (ON_OFF.includes(option)) return t(value === "1" ? "value.on" : "value.off");
+  if (option === "mouse_sens") return "× " + value;
+  if (option === "sharpening" && value !== "off") return Math.round(Number(value) * 100) + "%";
+  if (option === "frame_generation" && value !== "off") return value;
+  return t(`value.${option}.${value.replace(/ /g, "_")}`);
 }
 
 function status(id, text, error = false) {
@@ -462,7 +472,13 @@ function showEngine(engine) {
     return label;
   }));
   const options = state.engineOptions.find(([name]) => name === engine)?.[1] || [];
-  $("engine-options").replaceChildren(...options.map(([option, values]) => {
+  $("engine-options").replaceChildren(...options.flatMap(([option, values]) => {
+    const heading = [];
+    if (OPTION_GROUPS[option] && engine === "larp") {
+      heading.push(document.createElement("h3"));
+      heading[0].className = "engine-group";
+      heading[0].textContent = t(OPTION_GROUPS[option]);
+    }
     const row = document.createElement("label");
     row.className = "engine-option";
     const text = document.createElement("span");
@@ -476,11 +492,12 @@ function showEngine(engine) {
     select.value = state.engineValues[engine]?.[option] || "";
     select.addEventListener("change", () => saveEngineOption(engine, option, select));
     row.append(text, select);
-    return row;
+    return [...heading, row];
   }));
   $("engine-first").hidden = engine !== "larp";
   $("engine-own").hidden = !OWN_BUILDS.includes(engine);
   renderOwnBuild();
+  renderFlags();
   $("engine-note").textContent = t(options.length ? "engines.note" : "engines.none", { engine: engineName(engine) });
 }
 
@@ -542,6 +559,42 @@ async function saveEngineOption(engine, option, select) {
   }
 }
 
+// The player's own flags of a runtime (flags.rs): typed here or copied from a file. The launcher
+// keeps the variables it accepts; SMP's client applies them before the options above.
+function renderFlags() {
+  const flags = state.engineFlags[state.engine];
+  $("engine-flags").hidden = !flags;
+  if (!flags) return;
+  $("flags-title").textContent = t("flags.title", { engine: engineName(state.engine) });
+  $("flags-text").value = flags.text;
+  status("flags-status", flags.count ? t("flags.count", { count: flags.count }) : "");
+}
+
+function flagsReport(flags) {
+  let text = (flags.count ? t("flags.count", { count: flags.count }) : t("flags.none")) + " " +
+    t(state.playing ? "engines.saved.playing" : "engines.saved");
+  if (flags.skipped.length) {
+    const more = flags.skipped.length > 3 ? t("flags.more", { count: flags.skipped.length - 3 }) : "";
+    text += " " + t("flags.skipped", { list: flags.skipped.slice(0, 3).join("; ") + more });
+  }
+  return text;
+}
+
+async function storeFlags(command, args) {
+  const engine = state.engine;
+  status("flags-status", "");
+  try {
+    const flags = await invoke(command, { engine, ...args });
+    if (!flags) return;
+    state.engineFlags[engine] = flags;
+    if (state.engine !== engine) return;
+    $("flags-text").value = flags.text;
+    status("flags-status", flagsReport(flags), flags.skipped.length > 0 && !flags.count);
+  } catch (e) {
+    status("flags-status", message(e), true);
+  }
+}
+
 function renderHeap() {
   const usable = !!state.heap?.available;
   $("heap").disabled = !usable;
@@ -569,6 +622,9 @@ function heapText() {
 
 $("own-choose").addEventListener("click", chooseOwnBuild);
 $("own-reset").addEventListener("click", resetOwnBuild);
+$("flags-import").addEventListener("click", () => storeFlags("import_engine_flags", {}));
+$("flags-save").addEventListener("click", () => storeFlags("save_engine_flags", { text: $("flags-text").value }));
+$("flags-clear").addEventListener("click", () => storeFlags("save_engine_flags", { text: "" }));
 $("set-heap").addEventListener("click", async () => {
   $("set-heap").disabled = $("heap").disabled = true;
   status("heap-status", t("heap.waiting"));
@@ -857,6 +913,7 @@ $("send-logs").addEventListener("click", async () => {
     state.favorites = init.favorites;
     state.engineOptions = init.engine_options;
     state.engineValues = init.engines;
+    state.engineFlags = init.engine_flags || {};
     renderLoaders();
     $("demo").hidden = !init.demo;
     state.launcherVersion = init.version;
@@ -897,10 +954,26 @@ function browserMock() {
       resolution: localStorage.getItem("smp-resolution") || "profile",
       engines: {},
       engine_options: [["larp", [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
-        ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["fps", ["1", "0"]], ["diagnostics", ["1"]]]],
+        ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["upscaler", ["off", "dlss", "fsr", "dittosr"]],
+        ["upscaler_scale", ["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]],
+        ["sharpening", ["off", "0.25", "0.5", "0.75", "1"]], ["frame_generation", ["off", "2x", "3x", "4x"]], ["reflex", ["off", "on", "boost"]],
+        ["hdr", ["1", "0"]], ["controls", ["auto", "mnk", "pad"]], ["mouse_sens", ["0.5", "0.75", "1.25", "1.5", "2.0"]], ["invert_y", ["1", "0"]],
+        ["prompts", ["auto", "keys", "xbox", "playstation"]], ["keyboard_driving", ["1", "0"]], ["lmb_melee", ["1", "0"]],
+        ["vehicle_camera", ["1", "auto", "0"]], ["shader_threads", ["low", "medium", "high", "max"]], ["audio_lock", ["1", "0"]],
+        ["fps", ["1", "0"]], ["diagnostics", ["1"]]]],
         ["cool_fox", [["memory", memory]]]],
+      engine_flags: { larp: { text: "", count: 0, skipped: [] } },
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
     save_engine_option: () => null,
+    // The mock keeps lines that look like flags; the real rules are in flags.rs.
+    save_engine_flags: ({ text }) => {
+      const lines = text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+      const kept = lines.filter((line) => /^LARP_[A-Z0-9_]+=/i.test(line) || line.startsWith("#"));
+      return { text: kept.length ? kept.join("\n") + "\n" : "", count: kept.filter((line) => !line.startsWith("#")).length,
+        skipped: lines.filter((line) => !kept.includes(line)).map((line) => L("строка: ", "line: ") + line) };
+    },
+    import_engine_flags: () => ({ text: "# larp-flags.cmd\nLARP_UPSCALER=dlss\nLARP_SKIP_INTRO=1\nLARP_DSP_REVERB=0\n", count: 3,
+      skipped: [L("строка 1: не LARP_ИМЯ=значение", "line 1: not LARP_NAME=value"), L("LARP_TRAINER: в SMP не применяется", "LARP_TRAINER: not applied under SMP")] }),
     // The mock treats a pick under larp as a cool_fox fork, to show the move to the other engine.
     choose_own_build: ({ engine }) => (engine === "larp" ? { engine: "cool_fox", path: "D:\\Mods\\victory-fork\\victory.exe" }
       : { engine, path: "D:\\Mods\\victory-fork\\victory.exe" }),
