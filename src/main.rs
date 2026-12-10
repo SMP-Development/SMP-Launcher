@@ -357,6 +357,31 @@ fn save_engine_option(state: State<Launcher>, engine: String, option: String, va
     Ok(())
 }
 
+/// The player picks the executable of an own build in a Windows dialog. Returns the stored path,
+/// or None when the dialog was closed. Applies to the next game start.
+#[tauri::command]
+async fn choose_own_build(window: tauri::Window, state: State<'_, Launcher>, engine: String) -> Result<Option<String>, String> {
+    let checked = tauri::async_runtime::spawn_blocking(move || {
+        let picked = rfd::FileDialog::new()
+            .set_parent(&window)
+            .set_title(tr!("Своя сборка larp", "Your larp build"))
+            .add_filter("larp", &["exe"])
+            .pick_file();
+        picked.map(|exe| engines::check_own_build(&engine, &exe).map(|path| (engine, path))).transpose()
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let Some((engine, path)) = checked else { return Ok(None) };
+    let mut current = state.engines.lock().unwrap();
+    let mut next = current.clone();
+    engines::set(&mut next, &engine, engines::RUNTIME, &path)?;
+    if let Some(file) = &state.engines_path {
+        engines::save(file, &next)?;
+    }
+    *current = next;
+    Ok(Some(path))
+}
+
 #[tauri::command]
 async fn shader_heap(state: State<'_, Launcher>) -> Result<ShaderHeap, String> {
     let backend = state.backend.clone();
@@ -659,7 +684,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             init, listings, online, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
             answer_credentials, connect, version_inventory, change_version,
-            save_engine_option, shader_heap, set_shader_heap,
+            save_engine_option, choose_own_build, shader_heap, set_shader_heap,
             save_update_mode, check_update, install_update, restart_launcher,
             crash_pending, dismiss_crash, save_report_always, send_report
         ])

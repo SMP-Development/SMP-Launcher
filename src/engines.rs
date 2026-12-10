@@ -29,6 +29,38 @@ pub const OPTIONS: &[(&str, Options)] = &[
     ("cool_fox", &[("memory", MEMORY)]),
 ];
 
+/// Runtimes a player may replace with an own build, stored as the option `runtime`: the absolute
+/// path of its executable. The client starts it instead of the bundled one.
+pub const OWN_BUILDS: &[&str] = &["larp"];
+pub const RUNTIME: &str = "runtime";
+/// Strings only a build with SMP's patch has (SMP-Client `release/larp-*.patch`): the host DLL
+/// loader that starts ScriptHook VI, and the SMP layer over the frame. Without them the game
+/// starts with no multiplayer. The client checks the same (`SMP_LARP_MARKS`, `playtest_entry.py`).
+const SMP_MARKS: &[&[u8]] = &[b"LARP_LOAD_DLLS", b"LARP_SMP_DIR"];
+
+/// A stored own-build path has the right shape; whether the file is there is the client's check.
+fn own_build_path(engine: &str, value: &str) -> bool {
+    let path = Path::new(value);
+    OWN_BUILDS.contains(&engine)
+        && path.is_absolute()
+        && path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("exe"))
+}
+
+/// Checks a player's own build before it is stored; returns its path as text.
+pub fn check_own_build(engine: &str, exe: &Path) -> Result<String, String> {
+    let text = exe.to_str().ok_or(tr!("Путь к сборке содержит недопустимые символы.", "The build's path has invalid characters."))?;
+    if !own_build_path(engine, text) {
+        return Err(tr!("Выберите файл .exe своей сборки larp.", "Choose the .exe file of your larp build.").into());
+    }
+    let content = std::fs::read(exe).map_err(|e| trf!("Не удалось прочитать сборку: {e}", "Could not read the build: {e}"))?;
+    let has = |mark: &[u8]| content.windows(mark.len()).any(|window| window == mark);
+    if !SMP_MARKS.iter().all(|mark| has(mark)) {
+        return Err(tr!("Эта сборка larp собрана без патча SMP: с ней игра запустится без мультиплеера. Исходники с патчем — larp\\source.zip в папке версии SMP.",
+                       "This larp build lacks SMP's patch: the game would start without multiplayer. The sources with the patch are larp\\source.zip in the SMP version folder.").into());
+    }
+    Ok(text.to_owned())
+}
+
 fn values(engine: &str, option: &str) -> Option<&'static [&'static str]> {
     let (_, options) = OPTIONS.iter().find(|(name, _)| *name == engine)?;
     options.iter().find(|(name, _)| *name == option).map(|(_, values)| *values)
@@ -41,16 +73,20 @@ pub fn load(path: &Path) -> Engines {
     let text = std::fs::read_to_string(path).unwrap_or_default();
     let mut engines: Engines = serde_json::from_str(&text).unwrap_or_default();
     for (engine, options) in engines.iter_mut() {
-        options.retain(|option, value| values(engine, option).is_some_and(|known| known.contains(&value.as_str())));
+        options.retain(|option, value| {
+            values(engine, option).is_some_and(|known| known.contains(&value.as_str())) || option == RUNTIME && own_build_path(engine, value)
+        });
     }
     engines.retain(|_, options| !options.is_empty());
     engines
 }
 
-/// Stores one option; an empty value returns it to the default.
+/// Stores one option; an empty value returns it to the default (for `runtime`: the bundled build).
+/// An own build's path must have passed `check_own_build`.
 pub fn set(engines: &mut Engines, engine: &str, option: &str, value: &str) -> Result<(), String> {
     let known = values(engine, option).filter(|known| value.is_empty() || known.contains(&value));
-    if known.is_none() {
+    let own = option == RUNTIME && OWN_BUILDS.contains(&engine) && (value.is_empty() || own_build_path(engine, value));
+    if known.is_none() && !own {
         return Err(tr!("Неизвестная настройка движка", "Unknown engine option").into());
     }
     if value.is_empty() {
@@ -247,6 +283,33 @@ mod tests {
         assert_eq!(serde_json::to_string(&load(&path)).unwrap(), r#"{"larp":{"streaming":"1800"}}"#);
         std::fs::write(&path, "{").unwrap();
         assert!(load(&path).is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn own_build_needs_the_smp_patch() {
+        let dir = crate::versions::tests::temp_dir("own-build");
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("my-larp.exe");
+        assert!(check_own_build("larp", &exe).is_err());
+        std::fs::write(&exe, b"MZ larp LARP_DATA_DIR").unwrap();
+        assert!(check_own_build("larp", &exe).is_err());
+        std::fs::write(&exe, b"MZ larp LARP_LOAD_DLLS LARP_SMP_DIR").unwrap();
+        assert!(check_own_build("cool_fox", &exe).is_err());
+        assert!(check_own_build("larp", &dir.join("my-larp.dll")).is_err());
+        let stored = check_own_build("larp", &exe).unwrap();
+        let mut engines = Engines::new();
+        set(&mut engines, "larp", RUNTIME, &stored).unwrap();
+        for (engine, value) in [("cool_fox", stored.as_str()), ("larp", "larp.exe"), ("larp", "C:/x/larp.txt")] {
+            assert!(set(&mut engines, engine, RUNTIME, value).is_err(), "{engine} {value}");
+        }
+        let path = dir.join("engines.json");
+        save(&path, &engines).unwrap();
+        assert_eq!(load(&path)["larp"][RUNTIME], stored);
+        std::fs::write(&path, r#"{"larp":{"runtime":"larp.exe"},"cool_fox":{"runtime":"C:/victory.exe"}}"#).unwrap();
+        assert!(load(&path).is_empty());
+        set(&mut engines, "larp", RUNTIME, "").unwrap();
+        assert!(engines.is_empty());
         std::fs::remove_dir_all(dir).unwrap();
     }
 

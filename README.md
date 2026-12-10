@@ -42,6 +42,8 @@ The Engines tab holds the options of each runtime: the video memory limit, the f
 
 The launcher writes them to `%LOCALAPPDATA%\SMP\engines.json`, for example `{"larp": {"streaming": "1800"}}`. The SMP client reads the file when it starts the game and accepts only the options and values it knows, so the service protocol does not carry them. Clients that predate the file ignore it. The options are listed in `src/engines.rs` here and in `ENGINE_OPTIONS` of `prepared_game.py` in SMP; change both together.
 
+A player may run an own larp build instead of the bundled one: "Your larp build" in the same tab stores the absolute path of its executable as `{"larp": {"runtime": "D:\\...\\larp.exe"}}`. The launcher and the client (`custom_runtime` in `playtest_entry.py`) refuse a build without SMP's patch: it must contain `LARP_LOAD_DLLS` and `LARP_SMP_DIR`, or the game would start with no ScriptHook VI and no multiplayer. The patched sources ship beside the bundled larp as `larp\source.zip`. The client gives an own build its own shader cache (`cache\larp-custom`). Older clients ignore the option and start the bundled larp.
+
 The same tab sets the NVIDIA shader heap for larp to 1024 or 2048 MB. The default of 512 MB is a common cause of the error 0x887A0005. The launcher runs `larp.exe nv-profile` of the newest installed SMP version, and Windows asks for administrator rights. Returning to the driver's default removes the driver profile.
 
 ## Language

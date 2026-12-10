@@ -209,6 +209,9 @@ input::placeholder { color: #6f6491; }
 .engine-option b { display: block; font-weight: 600; }
 .engine-option small { display: block; color: var(--sand-dim); font-size: .88rem; line-height: 1.4; }
 .engine-first { margin: 12px 0 4px; padding: 9px 12px; border-left: 3px solid var(--peach); background: var(--row); font-size: .92rem; }
+.engine-own small { overflow-wrap: anywhere; }
+.own-buttons { display: flex; gap: 6px; }
+.own-buttons button { flex: 1; padding: 6px 4px; }
 .engine-note { max-width: 68ch; margin: 10px 0 0; color: var(--sand-dim); font-size: .92rem; }
 .heap-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tips { max-width: 68ch; margin: 0; padding-left: 18px; color: var(--sand-dim); }

@@ -476,7 +476,40 @@ function showEngine(engine) {
     return row;
   }));
   $("engine-first").hidden = engine !== "larp";
+  $("engine-own").hidden = engine !== "larp";
+  renderOwnBuild();
   $("engine-note").textContent = t(options.length ? "engines.note" : "engines.none", { engine: engineName(engine) });
+}
+
+// A player's own larp build: the launcher checks it carries SMP's patch before storing its path.
+function renderOwnBuild() {
+  const path = state.engineValues.larp?.runtime || "";
+  $("own-path").textContent = path ? t("own.path", { path }) : t("own.bundled");
+  $("own-reset").disabled = !path;
+}
+
+async function chooseOwnBuild() {
+  status("engine-status", "");
+  try {
+    const path = await invoke("choose_own_build", { engine: "larp" });
+    if (!path) return;
+    (state.engineValues.larp ||= {}).runtime = path;
+    renderOwnBuild();
+    status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
+  } catch (e) {
+    status("engine-status", message(e), true);
+  }
+}
+
+async function resetOwnBuild() {
+  try {
+    await invoke("save_engine_option", { engine: "larp", option: "runtime", value: "" });
+    if (state.engineValues.larp) delete state.engineValues.larp.runtime;
+    renderOwnBuild();
+    status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
+  } catch (e) {
+    status("engine-status", message(e), true);
+  }
 }
 
 async function saveEngineOption(engine, option, select) {
@@ -516,6 +549,8 @@ function heapText() {
   return state.heap.mb ? t("heap.now", { mb: state.heap.mb }) : t("heap.now.default");
 }
 
+$("own-choose").addEventListener("click", chooseOwnBuild);
+$("own-reset").addEventListener("click", resetOwnBuild);
 $("set-heap").addEventListener("click", async () => {
   $("set-heap").disabled = $("heap").disabled = true;
   status("heap-status", t("heap.waiting"));
@@ -847,6 +882,7 @@ function browserMock() {
         ["cool_fox", [["memory", memory]]]],
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
     save_engine_option: () => null,
+    choose_own_build: () => "D:\\Mods\\larp-smp\\larp.exe",
     shader_heap: () => ({ available: true, mb: mockHeap }),
     set_shader_heap: ({ mb }) => ({ available: true, mb: (mockHeap = mb) }),
     save_update_mode: ({ mode }) => localStorage.setItem("smp-update-mode", mode),
