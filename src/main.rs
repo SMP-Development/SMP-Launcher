@@ -6,6 +6,7 @@
 mod address;
 mod backend;
 mod engines;
+mod flags;
 mod i18n;
 mod reports;
 mod store;
@@ -17,7 +18,7 @@ use i18n::{tr, trf};
 use engines::{Engines, ShaderHeap};
 use backend::{Backend, Bridge, Catalog, Hooks, Online, VersionAction, VersionInventory, Versions};
 use serde::Serialize;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
@@ -136,6 +137,8 @@ struct Launcher {
     engines: Mutex<Engines>,
     /// `None` in the mockup: nothing is written.
     engines_path: Option<PathBuf>,
+    /// Folder of the runtimes' flags files; `None` in the mockup.
+    flags_dir: Option<PathBuf>,
     updater: Updater,
     /// Version that already replaced SMP.exe in this run; it starts after a restart.
     updated: Mutex<Option<String>>,
@@ -182,6 +185,8 @@ struct Init {
     /// Chosen options of the runtimes, and all the options there are.
     engines: Engines,
     engine_options: &'static [(&'static str, &'static [(&'static str, &'static [&'static str])])],
+    /// The player's own flags of the runtimes that take them.
+    engine_flags: BTreeMap<&'static str, flags::Flags>,
     /// The player chose to send crash reports without being asked.
     report_always: bool,
 }
@@ -205,6 +210,13 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
         updates: state.updater.configured(),
         engines: state.engines.lock().unwrap().clone(),
         engine_options: engines::OPTIONS,
+        engine_flags: flags::ENGINES
+            .iter()
+            .map(|(engine, prefix)| {
+                let stored = state.flags_dir.as_ref().map(|dir| flags::load(&flags::path(dir, engine), prefix));
+                (*engine, stored.unwrap_or_default())
+            })
+            .collect(),
         report_always: store.setting("report_always").as_deref() == Some("1"),
     })
 }
@@ -355,6 +367,65 @@ fn save_engine_option(state: State<Launcher>, engine: String, option: String, va
     }
     *current = next;
     Ok(())
+}
+
+/// An own build the player added, and the runtime it replaces.
+#[derive(Serialize)]
+struct OwnBuild {
+    engine: String,
+    path: String,
+}
+
+/// The player picks the executable of an own build in a Windows dialog. It is stored for the
+/// runtime it is a build of (its strings say which), which may not be `engine`, the one open in
+/// the window. Returns None when the dialog was closed. Applies to the next game start.
+#[tauri::command]
+async fn choose_own_build(window: tauri::Window, state: State<'_, Launcher>, engine: String) -> Result<Option<OwnBuild>, String> {
+    let checked = tauri::async_runtime::spawn_blocking(move || {
+        let picked = rfd::FileDialog::new()
+            .set_parent(&window)
+            .set_title(tr!("Своя сборка движка", "Your engine build"))
+            .add_filter(tr!("Программа", "Program"), &["exe"])
+            .pick_file();
+        picked.map(|exe| engines::check_own_build(&engine, &exe)).transpose()
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let Some((engine, path)) = checked else { return Ok(None) };
+    let mut current = state.engines.lock().unwrap();
+    let mut next = current.clone();
+    engines::set(&mut next, &engine, engines::RUNTIME, &path)?;
+    if let Some(file) = &state.engines_path {
+        engines::save(file, &next)?;
+    }
+    *current = next;
+    Ok(Some(OwnBuild { engine, path }))
+}
+
+/// Stores the player's flags of a runtime; returns what was kept. Applies to the next game start.
+#[tauri::command]
+fn save_engine_flags(state: State<Launcher>, engine: String, text: String) -> Result<flags::Flags, String> {
+    flags::save(state.flags_dir.as_ref().map(|dir| flags::path(dir, &engine)).as_deref(), &engine, &text)
+}
+
+/// The player picks a file of flags in a Windows dialog; its accepted variables replace the stored
+/// ones. Returns None when the dialog was closed.
+#[tauri::command]
+async fn import_engine_flags(window: tauri::Window, state: State<'_, Launcher>, engine: String) -> Result<Option<flags::Flags>, String> {
+    flags::prefix(&engine).ok_or(tr!("У этого движка нет своих флагов.", "This engine has no flags of its own."))?;
+    let text = tauri::async_runtime::spawn_blocking(move || {
+        let picked = rfd::FileDialog::new()
+            .set_parent(&window)
+            .set_title(tr!("Файл с флагами движка", "Engine flags file"))
+            .add_filter(tr!("Флаги и файлы запуска", "Flags and launch scripts"), &["txt", "env", "cmd", "bat", "ps1", "ini", "cfg", "conf"])
+            .add_filter(tr!("Все файлы", "All files"), &["*"])
+            .pick_file();
+        picked.map(|file| flags::read(&file)).transpose()
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let Some(text) = text else { return Ok(None) };
+    save_engine_flags(state, engine, text).map(Some)
 }
 
 #[tauri::command]
@@ -631,9 +702,11 @@ fn main() {
         std::process::exit(1)
     });
     let engines_path = (!demo).then(|| data_dir().join("engines.json"));
+    let flags_dir = (!demo).then(data_dir);
     let launcher = Launcher {
         engines: Mutex::new(engines_path.as_deref().map(engines::load).unwrap_or_default()),
         engines_path,
+        flags_dir,
         store: Mutex::new(store),
         backend: Arc::new(backend),
         shared: shared.clone(),
@@ -659,7 +732,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             init, listings, online, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
             answer_credentials, connect, version_inventory, change_version,
-            save_engine_option, shader_heap, set_shader_heap,
+            save_engine_option, choose_own_build, save_engine_flags, import_engine_flags, shader_heap, set_shader_heap,
             save_update_mode, check_update, install_update, restart_launcher,
             crash_pending, dismiss_crash, save_report_always, send_report
         ])

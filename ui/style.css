@@ -209,6 +209,15 @@ input::placeholder { color: #6f6491; }
 .engine-option b { display: block; font-weight: 600; }
 .engine-option small { display: block; color: var(--sand-dim); font-size: .88rem; line-height: 1.4; }
 .engine-first { margin: 12px 0 4px; padding: 9px 12px; border-left: 3px solid var(--peach); background: var(--row); font-size: .92rem; }
+.engine-own small { overflow-wrap: anywhere; }
+.engine-group { margin: 18px 0 0; color: var(--peach); font: 600 .82rem/1.2 var(--sign); letter-spacing: .08em; text-transform: uppercase; }
+.engine-flags .engine-option { border-bottom: 0; }
+#flags-text { box-sizing: border-box; width: 100%; min-height: 9em; padding: 8px 10px; resize: vertical; border: 1px solid var(--rule);
+  background: var(--night); color: var(--sand); font: .9rem/1.45 Consolas, "Cascadia Mono", monospace; }
+#flags-text:focus-visible { outline: 2px solid var(--pool); outline-offset: 1px; }
+.flags-actions { display: flex; gap: 8px; margin-top: 8px; }
+.own-buttons { display: flex; gap: 6px; }
+.own-buttons button { flex: 1; padding: 6px 4px; }
 .engine-note { max-width: 68ch; margin: 10px 0 0; color: var(--sand-dim); font-size: .92rem; }
 .heap-row { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .tips { max-width: 68ch; margin: 0; padding-left: 18px; color: var(--sand-dim); }

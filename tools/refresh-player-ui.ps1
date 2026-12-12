@@ -4,6 +4,7 @@
 # current dist\SMP.exe, so this needs neither the closed SMP workspace nor a game build.
 #   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\absolute-rp\ui]
 #       [-Launcher target\release\smp-launcher.exe] [-Plugin smp-world.asi] [-Core shvi_core.dll -Natives native_table_full.json -Module playtest_entry.pyd] [-Adapter FOLDER] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
+#       [-Files FOLDER [-AllowNew]] [-Remove darner,neptune] [-RemoveFiles server-ca.crt]
 param(
     [string]$Ui = "",          # default: ..\absolute-rp\ui next to this repository
     [string]$Player = "",      # default: dist\SMP.exe
@@ -17,7 +18,11 @@ param(
     [string]$Version = "",     # writes smp-version.json (service python/SMP-Host.exe catalog)
     [string]$ReleasesUrl = "", # writes releases-url.txt: where the launcher looks for SMP versions
     [string]$ServerAddress = "", # writes server-address.txt: the default server, IPv4:port
-    [string]$ServerCa = ""     # writes server-ca.crt: the CA that signed that server's certificate (PEM)
+    [string]$ServerCa = "",    # writes server-ca.crt: the CA that signed that server's certificate (PEM)
+    [string]$Files = "",       # a folder laid out like the bundle (app\work\...\x.pyd): each file replaces the entry at its path
+    [switch]$AllowNew,         # -Files may also add entries the bundle does not have yet
+    [string]$Remove = "",      # top-level bundle folders to drop, comma-separated (runtimes SMP no longer offers)
+    [string]$RemoveFiles = ""  # single bundle entries to drop, comma-separated paths with "/"
 )
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 has no $PSScriptRoot in parameter defaults.
@@ -39,6 +44,18 @@ if ($Core) {
 if ($Adapter) {
     $adapterModules = @(Get-ChildItem -LiteralPath $Adapter -File -Filter "*.pyd")
     if (-not $adapterModules) { throw "$Adapter has no .pyd files." }
+}
+if ($Files) {
+    $Files = (Resolve-Path $Files).Path
+    $overlay = @(Get-ChildItem -LiteralPath $Files -Recurse -File)
+    if (-not $overlay) { throw "$Files has no files." }
+    if ($Core -and ($overlay | Where-Object { $_.FullName.Substring($Files.Length + 1).Replace("\", "/") -eq "app/playtest_entry.pyd" })) {
+        throw "Give playtest_entry.pyd either with -Module or in -Files, not both."
+    }
+}
+$removed = @($Remove.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+foreach ($folder in $removed) {
+    if ($folder -notmatch '^[A-Za-z0-9._-]+$' -or $folder -in "app", "python", "shvi", "server-ui", "licenses", "larp", "victory") { throw "Refusing to remove $folder." }
 }
 if ($Version -and $Version -notmatch '^\d{1,6}\.\d{1,6}\.\d{1,6}$') { throw "Version must be major.minor.patch: $Version" }
 if ($ReleasesUrl -and $ReleasesUrl -notmatch '^https://') { throw "The release index must be an https:// address." }
@@ -114,6 +131,37 @@ try {
             $existing.Delete()
             [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $parts[$name], $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
             Write-Host "${name}: $($parts[$name])"
+        }
+        if ($Files) {
+            foreach ($f in $overlay) {
+                $name = $f.FullName.Substring($Files.Length + 1).Replace("\", "/")
+                $existing = $zip.GetEntry($name)
+                if (-not $existing -and -not $AllowNew) { throw "$Player has no $name." }
+                if ($name -eq "app/playtest_entry.pyd" -and -not $Core) {
+                    # The module pins the core: it must name the one the bundle carries.
+                    $sha = [Security.Cryptography.SHA256]::Create()
+                    $stream = $zip.GetEntry("shvi/shvi_core.dll").Open()
+                    try { $bundledCore = ([BitConverter]::ToString($sha.ComputeHash($stream)) -replace "-", "").ToLower() } finally { $stream.Dispose() }
+                    if (-not [Text.Encoding]::ASCII.GetString([IO.File]::ReadAllBytes($f.FullName)).Contains($bundledCore)) {
+                        throw "$($f.FullName) does not name the bundled shvi_core.dll ($bundledCore)."
+                    }
+                }
+                if ($existing) { $existing.Delete() }
+                [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
+                Write-Host "${name}: $($f.FullName)"
+            }
+        }
+        foreach ($folder in $removed) {
+            $gone = @($zip.Entries | Where-Object { $_.FullName.StartsWith("$folder/") })
+            if (-not $gone) { throw "$Player has no $folder/." }
+            foreach ($entry in $gone) { $entry.Delete() }
+            Write-Host "${folder}/: removed $($gone.Count) files"
+        }
+        foreach ($name in @($RemoveFiles.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            $existing = $zip.GetEntry($name)
+            if (-not $existing) { throw "$Player has no $name." }
+            $existing.Delete()
+            Write-Host "${name}: removed"
         }
         if ($Version) {
             Set-Entry "smp-version.json" ('{"version":"' + $Version + '","service":["python/SMP-Host.exe","catalog"]}')

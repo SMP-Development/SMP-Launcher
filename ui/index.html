@@ -79,6 +79,28 @@
       </fieldset>
       <p class="engine-first" id="engine-first" hidden data-i18n="engines.first">Первый запуск larp долгий: он собирает около 80 000 шейдеров. Это от 15 минут, на слабом процессоре дольше. Счётчик виден вверху окна игры. Не закрывайте её, следующие запуски будут быстрыми.</p>
       <div id="engine-options"></div>
+      <div class="engine-option engine-own" id="engine-own" hidden>
+        <span><b id="own-title">Своя сборка larp</b><small id="own-path"></small></span>
+        <span class="own-buttons">
+          <button class="ghost" id="own-choose" type="button" data-i18n="own.choose">Выбрать…</button>
+          <button class="ghost" id="own-reset" type="button" data-i18n="own.reset">Встроенная</button>
+        </span>
+      </div>
+      <div class="engine-flags" id="engine-flags" hidden>
+        <div class="engine-option">
+          <span><b id="flags-title">Свои флаги larp</b><small data-i18n="flags.lede">Любые переменные LARP_* из справки larp, по одной в строке.</small></span>
+          <span class="own-buttons">
+            <button class="ghost" id="flags-import" type="button" data-i18n="flags.import">Из файла…</button>
+          </span>
+        </div>
+        <textarea id="flags-text" rows="7" spellcheck="false" autocomplete="off" aria-labelledby="flags-title"
+                  placeholder="LARP_UPSCALER=dlss&#10;LARP_SKIP_INTRO=1"></textarea>
+        <div class="flags-actions">
+          <button class="ghost" id="flags-save" type="button" data-i18n="flags.save">Сохранить</button>
+          <button class="ghost" id="flags-clear" type="button" data-i18n="flags.clear">Очистить</button>
+        </div>
+        <p class="status" id="flags-status" role="status" aria-live="polite"></p>
+      </div>
       <p class="engine-note" id="engine-note"></p>
       <p class="status" id="engine-status" role="status" aria-live="polite"></p>
 
