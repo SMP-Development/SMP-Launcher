@@ -4,7 +4,7 @@
 # current dist\SMP.exe, so this needs neither the closed SMP workspace nor a game build.
 #   powershell -ExecutionPolicy Bypass -File tools\refresh-player-ui.ps1 [-Ui ..\absolute-rp\ui]
 #       [-Launcher target\release\smp-launcher.exe] [-Plugin smp-world.asi] [-Core shvi_core.dll -Natives native_table_full.json -Module playtest_entry.pyd] [-Adapter FOLDER] [-Version 0.3.0] [-ReleasesUrl https://…/releases.json]
-#       [-Files FOLDER] [-Remove darner,neptune]
+#       [-Files FOLDER [-AllowNew]] [-Remove darner,neptune] [-RemoveFiles server-ca.crt]
 param(
     [string]$Ui = "",          # default: ..\absolute-rp\ui next to this repository
     [string]$Player = "",      # default: dist\SMP.exe
@@ -20,7 +20,9 @@ param(
     [string]$ServerAddress = "", # writes server-address.txt: the default server, IPv4:port
     [string]$ServerCa = "",    # writes server-ca.crt: the CA that signed that server's certificate (PEM)
     [string]$Files = "",       # a folder laid out like the bundle (app\work\...\x.pyd): each file replaces the entry at its path
-    [string]$Remove = ""       # top-level bundle folders to drop, comma-separated (runtimes SMP no longer offers)
+    [switch]$AllowNew,         # -Files may also add entries the bundle does not have yet
+    [string]$Remove = "",      # top-level bundle folders to drop, comma-separated (runtimes SMP no longer offers)
+    [string]$RemoveFiles = ""  # single bundle entries to drop, comma-separated paths with "/"
 )
 $ErrorActionPreference = "Stop"
 # Windows PowerShell 5.1 has no $PSScriptRoot in parameter defaults.
@@ -134,7 +136,7 @@ try {
             foreach ($f in $overlay) {
                 $name = $f.FullName.Substring($Files.Length + 1).Replace("\", "/")
                 $existing = $zip.GetEntry($name)
-                if (-not $existing) { throw "$Player has no $name." }
+                if (-not $existing -and -not $AllowNew) { throw "$Player has no $name." }
                 if ($name -eq "app/playtest_entry.pyd" -and -not $Core) {
                     # The module pins the core: it must name the one the bundle carries.
                     $sha = [Security.Cryptography.SHA256]::Create()
@@ -144,7 +146,7 @@ try {
                         throw "$($f.FullName) does not name the bundled shvi_core.dll ($bundledCore)."
                     }
                 }
-                $existing.Delete()
+                if ($existing) { $existing.Delete() }
                 [IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name, [IO.Compression.CompressionLevel]::Optimal) | Out-Null
                 Write-Host "${name}: $($f.FullName)"
             }
@@ -154,6 +156,12 @@ try {
             if (-not $gone) { throw "$Player has no $folder/." }
             foreach ($entry in $gone) { $entry.Delete() }
             Write-Host "${folder}/: removed $($gone.Count) files"
+        }
+        foreach ($name in @($RemoveFiles.Split(",") | ForEach-Object { $_.Trim() } | Where-Object { $_ })) {
+            $existing = $zip.GetEntry($name)
+            if (-not $existing) { throw "$Player has no $name." }
+            $existing.Delete()
+            Write-Host "${name}: removed"
         }
         if ($Version) {
             Set-Entry "smp-version.json" ('{"version":"' + $Version + '","service":["python/SMP-Host.exe","catalog"]}')
