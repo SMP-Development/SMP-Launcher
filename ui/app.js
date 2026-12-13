@@ -10,7 +10,7 @@ const state = {
   tab: "hosted",
   // The Engines tab is open; tab keeps the server list that Connect uses.
   engines: false,
-  engine: "larp",
+  engine: "vodka",
   engineOptions: [],
   engineValues: {},
   // The player's own flags per runtime that takes them (flags.rs): { text, count, skipped }.
@@ -958,11 +958,11 @@ function browserMock() {
         ["vehicle_camera", ["1", "auto", "0"]], ["shader_threads", ["low", "medium", "high", "max"]], ["audio_lock", ["1", "0"]],
         ["fps", ["1", "0"]], ["diagnostics", ["1"]]];
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, project: "larp", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
+    init: () => ({ nickname: "", favorites, demo: true, project: "vodka", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile",
       engines: {},
-      engine_options: [["larp", shaderOptions], ["vodka", shaderOptions],
+      engine_options: [["vodka", shaderOptions], ["larp", shaderOptions],
         ["cool_fox", [["memory", memory]]]],
       engine_flags: { larp: { text: "", count: 0, skipped: [] }, vodka: { text: "", count: 0, skipped: [] } },
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),

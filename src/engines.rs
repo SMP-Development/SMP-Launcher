@@ -45,8 +45,8 @@ const LARP_OPTIONS: Options = &[
         ("diagnostics", &["1"]),
     ];
 pub const OPTIONS: &[(&str, Options)] = &[
-    ("larp", LARP_OPTIONS),
     ("vodka", LARP_OPTIONS),
+    ("larp", LARP_OPTIONS),
     ("cool_fox", &[("memory", MEMORY)]),
 ];
 

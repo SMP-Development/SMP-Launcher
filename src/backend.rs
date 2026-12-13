@@ -747,7 +747,7 @@ for line in sys.stdin:
         use crate::versions::{IndexFile, Source, Store};
         let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".into());
         if Command::new(&python).arg("--version").output().is_err() {
-            eprintln!("python не найден, тест пропущен");
+            eprintln!("Skipping test because Python is unavailable");
             return;
         }
         let root = temp_dir("backend");
@@ -811,7 +811,7 @@ for line in sys.stdin:
     fn python_bridge_round_trip() {
         let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".into());
         if Command::new(&python).arg("--version").output().is_err() {
-            eprintln!("python не найден, тест пропущен");
+            eprintln!("Skipping test because Python is unavailable");
             return;
         }
         let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge/demo_host.py");

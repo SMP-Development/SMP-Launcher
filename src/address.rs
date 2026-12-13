@@ -90,7 +90,7 @@ mod tests {
             "1.2.3.4:٣", "0.0.0.0", "224.0.0.1", "[ff02::1]:7777", "[::1]x",
             "[::1", "fe80::1%eth0", "01.2.3.4", "1.2.3.4:123456",
         ] {
-            assert!(endpoint(bad).is_err(), "{bad:?} должен быть отклонён");
+            assert!(endpoint(bad).is_err(), "expected the parser to reject {bad:?}");
         }
     }
 }

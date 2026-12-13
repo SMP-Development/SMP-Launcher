@@ -1,6 +1,6 @@
-/* SMP Launcher — ночь на Ocean Drive, как сайт Leonida RP.
-   Слева — неоновая вывеска над закатом, справа — тихий список серверов.
-   Только системные шрифты и собственные SVG, без CDN. */
+/* SMP Launcher shares the Leonida RP site's Ocean Drive night theme.
+   A neon sign over the sunset on the left balances the server list on the right.
+   Use system fonts and local SVGs only. */
 :root {
   --night: #0e0b2b;
   --dusk: #22124a;
@@ -100,7 +100,7 @@ input::placeholder { color: #6f6491; }
   border-right: 1px solid var(--rule);
 }
 .sign-panel::after {
-  /* затемнение сверху и снизу: вывеска и карточка читаются поверх заката */
+  /* Darken the top and bottom to keep the sign and card legible over the sunset. */
   content: ""; position: absolute; inset: 0; pointer-events: none;
   background: linear-gradient(180deg, rgba(14,11,43,.92) 0%, rgba(14,11,43,.3) 38%, rgba(14,11,43,.78) 58%, rgba(14,11,43,.96) 100%);
 }
@@ -136,7 +136,7 @@ input::placeholder { color: #6f6491; }
 .video-mode select { max-width: 100%; padding: 7px 9px; border: 1px solid var(--rule); background: var(--night); color: var(--sand); font: inherit; color-scheme: dark; }
 .sel-address { margin: 0 0 18px; font: 400 1rem/1.3 var(--sign); color: var(--pool); }
 
-/* Табличка мотеля: OPEN горит бирюзой, BANNED — розовым, остальное погашено. */
+/* On the motel sign, OPEN lights up in turquoise and BANNED in pink. The other lights stay off. */
 .vacancy-sign {
   display: inline-block;
   font: 700 1.05rem/1 var(--sign); font-stretch: condensed; letter-spacing: .14em;

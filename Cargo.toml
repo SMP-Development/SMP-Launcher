@@ -3,7 +3,7 @@ name = "smp-launcher"
 version = "0.4.0"
 edition = "2021"
 rust-version = "1.92"
-description = "SMP Launcher: браузер серверов SMP в стиле Vice City"
+description = "SMP Launcher, a Vice City-style server browser for SMP"
 publish = false
 
 [features]

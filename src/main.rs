@@ -200,7 +200,7 @@ fn init(state: State<Launcher>) -> Result<Init, String> {
             .unwrap_or_else(|| std::env::var("SMP_NICKNAME").unwrap_or_default()),
         favorites: store.favorites()?,
         resolution: store.setting("resolution").filter(|s| RESOLUTIONS.contains(&s.as_str())).unwrap_or_else(|| "profile".into()),
-        project: store.setting("project").filter(|p| valid_project(p)).unwrap_or_else(|| DEFAULT_PROJECT.into()),
+        project: preferred_project(store.setting("project")),
         resolutions: RESOLUTIONS,
         demo: state.demo,
         version: env!("CARGO_PKG_VERSION"),
@@ -336,7 +336,11 @@ fn save_nickname(state: State<Launcher>, nickname: String) -> Result<(), String>
 const RESOLUTIONS: &[&str] = &["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"];
 
 /// The runtime of a player who has not chosen one.
-const DEFAULT_PROJECT: &str = "larp";
+const DEFAULT_PROJECT: &str = "vodka";
+
+fn preferred_project(saved: Option<String>) -> String {
+    saved.filter(|p| valid_project(p)).unwrap_or_else(|| DEFAULT_PROJECT.into())
+}
 
 fn valid_project(project: &str) -> bool {
     matches!(project, "cool_fox" | "larp" | "vodka")
@@ -551,7 +555,7 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
             state.store.lock().unwrap().setting(&format!("tls/{}", ep.address)).filter(|dir| has_tls(dir))
         })
     };
-    let project = project.or_else(|| state.store.lock().unwrap().setting("project")).unwrap_or_else(|| DEFAULT_PROJECT.into());
+    let project = project.unwrap_or_else(|| preferred_project(state.store.lock().unwrap().setting("project")));
     if !valid_project(&project) { return Err(tr!("Неизвестный проект запуска", "Unknown game loader").into()); }
     let resolution = {
         let store = state.store.lock().unwrap();
@@ -742,7 +746,16 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
-    use super::{valid_nickname, Activity, Shared};
+    use super::{preferred_project, valid_nickname, Activity, Shared};
+
+    #[test]
+    fn vodka_is_the_default_and_existing_loader_choices_survive() {
+        assert_eq!(preferred_project(None), "vodka");
+        assert_eq!(preferred_project(Some("obsolete".into())), "vodka");
+        for name in ["larp", "cool_fox", "vodka"] {
+            assert_eq!(preferred_project(Some(name.into())), name);
+        }
+    }
 
     #[test]
     fn version_changes_are_exclusive_with_game_sessions() {

@@ -61,7 +61,7 @@ class Backend:
     def launch(self, host, port, nickname, credentials_path):
         self.calls.append((host, port, nickname, credentials_path))
         password, gender = self.bridge.credentials(nickname, True)
-        self.calls.append(("пароль получен", len(password), gender))
+        self.calls.append(("password received", len(password), gender))
         return Process(3)
 
 
@@ -88,7 +88,7 @@ class BridgeTests(unittest.TestCase):
         self.inp.put({"reply": 1, "password": "12345678", "gender": 2})
         self.assertEqual(self.out.take(), {"id": 1, "ok": {"session": 1}})
         self.assertEqual(self.out.take(), {"event": "exited", "session": 1, "code": 3})
-        self.assertEqual(self.backend.calls, [("127.0.0.1", 7777, "Тони", None), ("пароль получен", 8, 2)])
+        self.assertEqual(self.backend.calls, [("127.0.0.1", 7777, "Тони", None), ("password received", 8, 2)])
 
     def test_cancel_and_bad_requests_become_errors(self):
         self.inp.put({"id": 1, "op": "launch", "host": "h", "port": 1, "nickname": "n"})
