@@ -80,7 +80,7 @@ smp-launcher [--database PATH] [--host PROGRAM [ARGUMENTS…]]
 Full chain check with the Python mock service:
 
 ```powershell
-.\target\release\smp-launcher.exe --host python -I bridge\demo_host.py
+.\target\release\smp-launcher.exe --host python -I tests\bridge\demo_host.py
 ```
 
 Window without a build (for layout tweaks): open `ui/` with any static
@@ -97,7 +97,7 @@ cargo test
 python -I bridge\test_smp_bridge.py
 ```
 
-`cargo test` also runs the full protocol through the real `bridge/demo_host.py`
+`cargo test` also runs the full protocol through the real `tests/bridge/demo_host.py`
 process; without Python, this test is skipped.
 
 ## What the Launcher Does and What SMP Does
@@ -107,24 +107,9 @@ password hashing, TLS, game launch, and account data remain in the closed
 SMP. The launcher itself goes online only for signed files: SMP versions and its own updates. It does
 not store passwords and does not write telemetry.
 
-Previously SMP imported the Python module `smp_launcher_ui` (version 1 contract).
-Now the window is a separate program, so SMP runs as a **service**
-(`--host`), and the launcher talks to it using JSON lines over stdin/stdout.
+The launcher uses the native `smp-service.exe` from the installed version. For local development, supply the matching service with `--host`. Both ends use JSON lines over standard input and output. The service owns the multiplayer connection and routes the selected engine through the native game client. The old Tk interfaces are superseded by this window.
 
-### For the SMP owner: connect in 3 lines
-
-`bridge/smp_bridge.py` turns the existing version 1 backend into
-such a service without changing it:
-
-```python
-# smp_host.py next to the SMP backend
-import smp_bridge
-smp_bridge.run(lambda: ProductionBackend())   # backend.listings(), backend.launch(...)
-```
-
-`run()` replaces the `smp_account_ui` module, so calling
-`smp_account_ui.credentials(name, enroll)` inside the backend opens the login form
-in the launcher window. Game shortcut: `smp-launcher.exe --host python -I smp_host.py`.
+The process fixtures in `tests/bridge` exercise the version 1 contract in isolation. They are excluded from the player bundle.
 
 ### Service Protocol, Version 1
 
@@ -279,8 +264,8 @@ the player's consent.
 | `src/updates.rs` | updates of the launcher itself: signed feed, download, replacing `SMP.exe` |
 | `src/store.rs` | favorites and settings in SQLite |
 | `ui/` | layout, styles, and window logic (`i18n.js`: Russian and English strings); `skyline.svg` is from the site |
-| `bridge/` | bridge for the Python backend, mock service, and tests |
-| `tools/make_icons.py` | draws `icons/` (Pillow required) |
+| `bridge/test_smp_bridge.py`, `tests/bridge/` | Protocol tests and isolated mock service |
+| `tools/make_icons.rs` | Run `cargo run --release --example make-icons` to draw `icons/`. Pass `-- OUTPUT_FOLDER` for a separate preview. |
 | `tools/PortableLauncher.cs` | the `SMP.exe` wrapper: unpacks the bundled version, starts the launcher, restarts it after an update, uninstalls |
 | `tools/Installer.cs`, `tools/build-installer.ps1` | `SMP-Setup.exe` |
 | `tools/refresh-player-ui.ps1` | rebuilds `dist/SMP.exe` with the current gamemode panels, launcher and version files |

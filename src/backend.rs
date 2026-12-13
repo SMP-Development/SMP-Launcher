@@ -806,7 +806,7 @@ for line in sys.stdin:
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// Весь протокол через настоящий процесс: bridge/smp_bridge.py с макетом SMP.
+    /// Exercise the service protocol across a process boundary using the test backend.
     #[test]
     fn python_bridge_round_trip() {
         let python = std::env::var("PYTHON").unwrap_or_else(|_| "python".into());
@@ -814,7 +814,7 @@ for line in sys.stdin:
             eprintln!("python не найден, тест пропущен");
             return;
         }
-        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/bridge/demo_host.py");
+        let script = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/bridge/demo_host.py");
         let (tx, rx) = mpsc::channel();
         let hooks = Hooks {
             ask: Arc::new(|name, enroll| {

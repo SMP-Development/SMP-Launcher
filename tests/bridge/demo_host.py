@@ -1,6 +1,6 @@
 """Mock service for testing the launcher end to end: no SMP, network, or game.
 
-    smp-launcher.exe --host python -I bridge/demo_host.py
+    smp-launcher.exe --host python -I tests/bridge/demo_host.py
 
 The backend asks for a password through `smp_account_ui`, like the real one, and immediately
 “ends” the session. The password is not checked against anything and is not saved.

@@ -1,19 +1,6 @@
-"""Bridge between SMP Launcher ↔ SMP backend under protocol version 1.
+"""In-memory protocol fixture for the launcher test suite.
 
-The Rust launcher starts the SMP service and talks to it with JSON lines over
-stdin/stdout. This module turns the old backend object
-(`listings()`, `launch(host, port, nickname, credentials_path)`) into such a
-service, and `smp_account_ui.credentials(name, enroll)` into a login form
-request in the launcher window. The password is sent only through the process
-stdin channel and is not recorded.
-
-Example SMP service (the owner of SMP places this file next to their backend):
-
-    import smp_bridge
-    smp_bridge.run(lambda: MyProductionBackend())
-
-`run` replaces the `smp_account_ui` module before the backend is created, so
-the backend imports it as usual. Only the Python 3.10+ standard library.
+Only the test backend uses this adapter. The shipped service lives in the Rust game client.
 """
 import itertools
 import json
