@@ -16,7 +16,8 @@ const ON_OFF: &[&str] = &["1", "0"];
 type Options = &'static [(&'static str, &'static [&'static str])];
 /// Every runtime with its options and their values, in the order of the window.
 /// An option without a stored value is left to the runtime.
-const LARP_OPTIONS: Options = &[
+macro_rules! larp_options {
+    ($extra_upscaler:literal) => { &[
         // Memory
         ("streaming", &["1200", "1500", "1800", "2000", "2500", "3000"]),
         ("textures", &["0", "1", "2"]),
@@ -24,7 +25,7 @@ const LARP_OPTIONS: Options = &[
         // Picture
         ("frame_rate", &["30", "40", "60"]),
         ("window", &["windowed", "borderless"]),
-        ("upscaler", &["off", "dlss", "fsr", "dittosr"]),
+        ("upscaler", &["off", "dlss", "fsr", $extra_upscaler]),
         ("upscaler_scale", &["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]),
         ("sharpening", &["off", "0.25", "0.5", "0.75", "1"]),
         ("frame_generation", &["off", "2x", "3x", "4x"]),
@@ -43,10 +44,11 @@ const LARP_OPTIONS: Options = &[
         ("audio_lock", ON_OFF),
         ("fps", ON_OFF),
         ("diagnostics", &["1"]),
-    ];
+    ] };
+}
 pub const OPTIONS: &[(&str, Options)] = &[
-    ("vodka", LARP_OPTIONS),
-    ("larp", LARP_OPTIONS),
+    ("vodka", larp_options!("xess")),
+    ("larp", larp_options!("dittosr")),
     ("cool_fox", &[("memory", MEMORY)]),
 ];
 
@@ -302,6 +304,21 @@ fn run_as_administrator(_: &Path, _: &str) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn upscaler_choices_follow_the_selected_runtime() {
+        let mut engines = Engines::new();
+        for (engine, supported, other) in [("vodka", "xess", "dittosr"), ("larp", "dittosr", "xess")] {
+            for name in ["off", "dlss", "fsr", supported] {
+                set(&mut engines, engine, "upscaler", name).unwrap();
+            }
+            assert!(set(&mut engines, engine, "upscaler", other).is_err());
+            assert_eq!(engines[engine]["upscaler"], supported);
+            set(&mut engines, engine, "upscaler_scale", "performance").unwrap();
+        }
+        assert!(set(&mut engines, "cool_fox", "upscaler", "xess").is_err());
+        assert!(set(&mut engines, "cool_fox", "upscaler_scale", "performance").is_err());
+    }
+
     #[test]
     fn separate_vodka_settings_and_loader() {
         let mut engines = Engines::new();

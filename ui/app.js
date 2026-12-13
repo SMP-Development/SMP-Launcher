@@ -949,8 +949,8 @@ function browserMock() {
   let mockHeap = 0;
   const pending = {};
   const memory = ["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
-  const shaderOptions = [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
-        ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["upscaler", ["off", "dlss", "fsr", "dittosr"]],
+  const shaderOptions = (extraUpscaler) => [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
+        ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["upscaler", ["off", "dlss", "fsr", extraUpscaler]],
         ["upscaler_scale", ["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]],
         ["sharpening", ["off", "0.25", "0.5", "0.75", "1"]], ["frame_generation", ["off", "2x", "3x", "4x"]], ["reflex", ["off", "on", "boost"]],
         ["hdr", ["1", "0"]], ["controls", ["auto", "mnk", "pad"]], ["mouse_sens", ["0.5", "0.75", "1.25", "1.5", "2.0"]], ["invert_y", ["1", "0"]],
@@ -962,7 +962,7 @@ function browserMock() {
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile",
       engines: {},
-      engine_options: [["vodka", shaderOptions], ["larp", shaderOptions],
+      engine_options: [["vodka", shaderOptions("xess")], ["larp", shaderOptions("dittosr")],
         ["cool_fox", [["memory", memory]]]],
       engine_flags: { larp: { text: "", count: 0, skipped: [] }, vodka: { text: "", count: 0, skipped: [] } },
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
