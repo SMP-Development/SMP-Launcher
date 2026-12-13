@@ -184,7 +184,7 @@ function render() {
     sign.textContent = "NO SIGNAL";
     sign.className = "vacancy-sign";
   }
-  $("loader-note").hidden = $("project").value !== "larp";
+  $("loader-note").hidden = !hasShaderCache($("project").value);
   $("connect").disabled = state.playing || !sel;
   $("project").disabled = state.playing;
   $("resolution").disabled = state.playing;
@@ -430,9 +430,10 @@ function switchTab(tab, focus) {
 // ---------- Engines: options of the game runtimes ----------
 // Rust owns the list of options and their values; here are only the labels.
 // The option texts of the loader list are the engine names, marked when an own build replaces one.
-const engineName = (engine) => engine;
+const engineName = (engine) => engine === "vodka" ? "VODKA" : engine;
+const hasShaderCache = (engine) => engine === "larp" || engine === "vodka";
 // Engines a player may replace with an own build (OWN_BUILDS in engines.rs).
-const OWN_BUILDS = ["larp", "cool_fox"];
+const OWN_BUILDS = ["larp", "vodka", "cool_fox"];
 
 // Options whose values are "1" and "0".
 const ON_OFF = ["fps", "diagnostics", "hdr", "invert_y", "keyboard_driving", "lmb_melee", "audio_lock"];
@@ -474,7 +475,7 @@ function showEngine(engine) {
   const options = state.engineOptions.find(([name]) => name === engine)?.[1] || [];
   $("engine-options").replaceChildren(...options.flatMap(([option, values]) => {
     const heading = [];
-    if (OPTION_GROUPS[option] && engine === "larp") {
+    if (OPTION_GROUPS[option] && hasShaderCache(engine)) {
       heading.push(document.createElement("h3"));
       heading[0].className = "engine-group";
       heading[0].textContent = t(OPTION_GROUPS[option]);
@@ -483,9 +484,9 @@ function showEngine(engine) {
     row.className = "engine-option";
     const text = document.createElement("span");
     const title = document.createElement("b");
-    title.textContent = t(option === "fps" && engine === "larp" ? "option.panel" : "option." + option);
+    title.textContent = t(option === "fps" && hasShaderCache(engine) ? "option.panel" : "option." + option);
     const hint = document.createElement("small");
-    hint.textContent = t(option === "fps" && engine === "larp" ? "option.panel.hint" : `option.${option}.hint`);
+    hint.textContent = t(option === "fps" && hasShaderCache(engine) ? "option.panel.hint" : `option.${option}.hint`);
     text.append(title, hint);
     const select = document.createElement("select");
     for (const value of ["", ...values]) select.add(new Option(optionLabel(option, value), value));
@@ -494,7 +495,7 @@ function showEngine(engine) {
     row.append(text, select);
     return [...heading, row];
   }));
-  $("engine-first").hidden = engine !== "larp";
+  $("engine-first").hidden = !hasShaderCache(engine);
   $("engine-own").hidden = !OWN_BUILDS.includes(engine);
   renderOwnBuild();
   renderFlags();
@@ -948,21 +949,22 @@ function browserMock() {
   let mockHeap = 0;
   const pending = {};
   const memory = ["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
-  const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, project: "larp", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
-      resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
-      resolution: localStorage.getItem("smp-resolution") || "profile",
-      engines: {},
-      engine_options: [["larp", [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
+  const shaderOptions = [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
         ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["upscaler", ["off", "dlss", "fsr", "dittosr"]],
         ["upscaler_scale", ["native", "ultra quality", "quality", "balanced", "performance", "ultra performance"]],
         ["sharpening", ["off", "0.25", "0.5", "0.75", "1"]], ["frame_generation", ["off", "2x", "3x", "4x"]], ["reflex", ["off", "on", "boost"]],
         ["hdr", ["1", "0"]], ["controls", ["auto", "mnk", "pad"]], ["mouse_sens", ["0.5", "0.75", "1.25", "1.5", "2.0"]], ["invert_y", ["1", "0"]],
         ["prompts", ["auto", "keys", "xbox", "playstation"]], ["keyboard_driving", ["1", "0"]], ["lmb_melee", ["1", "0"]],
         ["vehicle_camera", ["1", "auto", "0"]], ["shader_threads", ["low", "medium", "high", "max"]], ["audio_lock", ["1", "0"]],
-        ["fps", ["1", "0"]], ["diagnostics", ["1"]]]],
+        ["fps", ["1", "0"]], ["diagnostics", ["1"]]];
+  const commands = {
+    init: () => ({ nickname: "", favorites, demo: true, project: "larp", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
+      resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
+      resolution: localStorage.getItem("smp-resolution") || "profile",
+      engines: {},
+      engine_options: [["larp", shaderOptions], ["vodka", shaderOptions],
         ["cool_fox", [["memory", memory]]]],
-      engine_flags: { larp: { text: "", count: 0, skipped: [] } },
+      engine_flags: { larp: { text: "", count: 0, skipped: [] }, vodka: { text: "", count: 0, skipped: [] } },
       updates: true, update_mode: localStorage.getItem("smp-update-mode") || "notify" }),
     save_engine_option: () => null,
     // The mock keeps lines that look like flags; the real rules are in flags.rs.

@@ -228,6 +228,11 @@ impl Backend {
 }
 
 fn launch_on(b: &Bridge, host: &str, port: u16, nickname: &str, credentials: Option<&str>, resolution: &str, project: &str) -> Result<(), String> {
+    // The launcher can also open an older signed client that predates VODKA.
+    if project == "vodka" && b.dir.as_ref().is_some_and(|dir| !dir.join("vodka/vodka.exe").is_file()) {
+        return Err(tr!("В этой версии SMP нет VODKA. Выберите другой движок или обновите клиент.",
+                       "This SMP version does not include VODKA. Choose another engine or update the client.").into());
+    }
     let mut request = json!({"op": "launch", "host": host, "port": port, "nickname": nickname, "credentials": credentials});
     if project != "cool_fox" {
         request["op"] = json!(format!("launch_{project}"));
@@ -778,6 +783,8 @@ for line in sys.stdin:
         // The game ran on the new version's service; switching services did not end a game.
         assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("0.3.2".into())));
         assert_eq!(b.installed(), ["0.3.2"]);
+        let missing = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "vodka", line, &|_| {}).unwrap_err();
+        assert!(missing.contains("VODKA"));
         // Same line again: installed and offered, no download.
         let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", line, &|_| {}).unwrap().unwrap();
         assert_eq!(notice, "SMP 0.3.2");

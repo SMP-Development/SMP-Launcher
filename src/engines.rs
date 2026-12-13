@@ -2,7 +2,7 @@
 //!
 //! The options are a local file, `%LOCALAPPDATA%\SMP\engines.json`, which the SMP client reads
 //! when it starts the game; the service protocol does not carry them. The client accepts the
-//! same options and values (`ENGINE_OPTIONS` in its `prepared_game.py`) and ignores the rest.
+//! same options and values in src/game/rust/settings.rs and ignores the rest.
 
 use crate::i18n::{tr, trf};
 use serde::Serialize;
@@ -16,8 +16,7 @@ const ON_OFF: &[&str] = &["1", "0"];
 type Options = &'static [(&'static str, &'static [&'static str])];
 /// Every runtime with its options and their values, in the order of the window.
 /// An option without a stored value is left to the runtime.
-pub const OPTIONS: &[(&str, Options)] = &[
-    ("larp", &[
+const LARP_OPTIONS: Options = &[
         // Memory
         ("streaming", &["1200", "1500", "1800", "2000", "2500", "3000"]),
         ("textures", &["0", "1", "2"]),
@@ -44,26 +43,34 @@ pub const OPTIONS: &[(&str, Options)] = &[
         ("audio_lock", ON_OFF),
         ("fps", ON_OFF),
         ("diagnostics", &["1"]),
-    ]),
+    ];
+pub const OPTIONS: &[(&str, Options)] = &[
+    ("larp", LARP_OPTIONS),
+    ("vodka", LARP_OPTIONS),
     ("cool_fox", &[("memory", MEMORY)]),
 ];
 
 /// Runtimes a player may replace with an own build, stored as the option `runtime`: the absolute
 /// path of its executable. The client starts it instead of the bundled one.
-pub const OWN_BUILDS: &[&str] = &["larp", "cool_fox"];
+pub const OWN_BUILDS: &[&str] = &["larp", "vodka", "cool_fox"];
 pub const RUNTIME: &str = "runtime";
 /// Strings only a build with SMP's patch has (SMP-Client `release/*.patch`): the host DLL loader
 /// that starts ScriptHook VI, and the SMP layer over the frame. Without them the game starts with
 /// no multiplayer. larp reads its settings as LARP_*, cool_fox (VIctory) as VICTORY_*, so the
-/// strings also tell which runtime a build is. The client checks the same (`SMP_MARKS`, `playtest_entry.py`).
+/// player builds use distinct loader markers even for related runtimes.
 const SMP_MARKS: &[(&str, &[&[u8]])] = &[
     ("larp", &[b"LARP_LOAD_DLLS", b"LARP_SMP_DIR"]),
+    ("vodka", &[b"VODKA_LOAD_DLLS", b"VODKA_SMP_DIR"]),
     ("cool_fox", &[b"VICTORY_LOAD_DLLS", b"VICTORY_SMP_DIR"]),
 ];
 
 /// The sources with SMP's patch, beside each bundled runtime in the SMP version folder.
 pub fn sources(engine: &str) -> &'static str {
-    if engine == "cool_fox" { "victory\\source.zip" } else { "larp\\source.zip" }
+    match engine {
+        "cool_fox" => "victory\\source.zip",
+        "vodka" => "vodka\\source.zip",
+        _ => "larp\\source.zip",
+    }
 }
 
 /// A stored own-build path has the right shape; whether the file is there is the client's check.
@@ -295,6 +302,19 @@ fn run_as_administrator(_: &Path, _: &str) -> Result<u32, String> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn separate_vodka_settings_and_loader() {
+        let mut engines = Engines::new();
+        set(&mut engines, "larp", "frame_rate", "30").unwrap();
+        set(&mut engines, "vodka", "frame_rate", "60").unwrap();
+        assert_eq!(engines["larp"]["frame_rate"], "30");
+        assert_eq!(engines["vodka"]["frame_rate"], "60");
+        assert!(set(&mut engines, "vodka", "frame_rate", "0").is_err());
+        assert_eq!(family(b"MZ VODKA_LOAD_DLLS VODKA_SMP_DIR"), Some("vodka"));
+        assert_eq!(family(b"MZ VODKA_LOAD_DLLS LARP_SMP_DIR"), None);
+        assert_eq!(sources("vodka"), "vodka\\source.zip");
+    }
+
     use super::*;
 
     #[test]

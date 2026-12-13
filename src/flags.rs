@@ -1,4 +1,4 @@
-//! The player's own flags of a runtime: `%LOCALAPPDATA%\SMP\larp-flags.txt`.
+//! Each engine has a separate local flags file. VODKA also reads LARP_* preferences.
 //!
 //! The player pastes the variables in the Engines tab or copies a file of them (a list, or a
 //! launch script with `set`, `export` or `$env:`). The launcher keeps the variables it accepts as
@@ -11,7 +11,7 @@ use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// Runtimes that take a flags file, and the prefix of their variables.
-pub const ENGINES: &[(&str, &str)] = &[("larp", "LARP_")];
+pub const ENGINES: &[(&str, &str)] = &[("larp", "LARP_"), ("vodka", "LARP_")];
 /// Names (without the prefix) a file cannot set: SMP sets them for the session, or they would end
 /// it (PRELOAD exits before the game) or hand the game to another program (TRAINER, HOST_NAME).
 /// The client also keeps every other variable SMP sets for the session.

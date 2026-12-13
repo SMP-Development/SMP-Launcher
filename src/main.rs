@@ -339,7 +339,7 @@ const RESOLUTIONS: &[&str] = &["profile", "640x360", "960x540", "1280x720", "166
 const DEFAULT_PROJECT: &str = "larp";
 
 fn valid_project(project: &str) -> bool {
-    matches!(project, "cool_fox" | "larp")
+    matches!(project, "cool_fox" | "larp" | "vodka")
 }
 
 #[tauri::command]
