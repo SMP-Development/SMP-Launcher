@@ -148,8 +148,11 @@ their code, and players can play on old and new servers.
 
 - **A version** is a whole client bundle (service, game runtime, SHVI, adapter, panels) in
   `%LOCALAPPDATA%\SMP\versions\<major.minor.patch>\`. Its root holds `smp-version.json`:
-  `{"version":"0.3.1","service":["python/SMP-Host.exe","catalog"]}`, the service command relative
+  `{"version":"0.3.1","service":["smp-service.exe"]}`, the service command relative
   to the bundle. One service runs at a time, the one of the version in use.
+  When setting a new version, the UI refresh tool requires `smp-service.exe` at
+  the root of the finished bundle. Without `-Version` it leaves the existing
+  manifest alone. Run `tests/native_bundle.ps1` on Windows to check packaging.
 - **Compatibility** is `major.minor`. A patch never changes the SDK API, so any patch of the line
   plays on the server. The launcher learns the line from the `smp` field of the catalog entry, or
   asks the service with `probe` for servers outside the catalog. If neither answers, it uses the

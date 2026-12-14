@@ -15,7 +15,7 @@ param(
     [string]$Natives = "",     # its native table for title build 1794606036
     [string]$Module = "",      # playtest_entry.pyd that pins the hash of that shvi_core.dll
     [string]$Adapter = "",     # a folder with rebuilt *.pyd of SMP adapters/gta6; only the files in it are replaced
-    [string]$Version = "",     # writes smp-version.json (service python/SMP-Host.exe catalog)
+    [string]$Version = "",     # writes smp-version.json for the native service
     [string]$ReleasesUrl = "", # writes releases-url.txt: where the launcher looks for SMP versions
     [string]$ServerAddress = "", # writes server-address.txt: the default server, IPv4:port
     [string]$ServerCa = "",    # writes server-ca.crt: the CA that signed that server's certificate (PEM)
@@ -164,7 +164,13 @@ try {
             Write-Host "${name}: removed"
         }
         if ($Version) {
-            Set-Entry "smp-version.json" ('{"version":"' + $Version + '","service":["python/SMP-Host.exe","catalog"]}')
+            # Validate the final archive, including overlays and removals. A
+            # version bump must never switch a native player to the old host.
+            if (-not $zip.GetEntry("smp-service.exe")) {
+                throw "-Version requires smp-service.exe in the player root."
+            }
+            $marker = [ordered]@{version=$Version; service=@("smp-service.exe")} | ConvertTo-Json -Compress
+            Set-Entry "smp-version.json" $marker
             Write-Host "smp-version.json: SMP $Version"
         }
         if ($ReleasesUrl) {
