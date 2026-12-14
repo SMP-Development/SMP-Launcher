@@ -231,6 +231,29 @@ mod tests {
     }
 
     #[test]
+    fn native_gpu_marker_is_reportable_without_native_output() {
+        let data = temp("gpu-code");
+        let session = data.join("session");
+        let marker = b"SMP native GPU v1\nexit=0x887A0005\nreason=0x887A0006\n";
+        fs::write(session.join("crash-vodka.log"), marker).unwrap();
+        fs::write(session.join("smp-native-game.log"), b"private game output").unwrap();
+        fs::write(session.join("smp-native-gpu.log"), b"previous session").unwrap();
+
+        let now = SystemTime::now();
+        let crash = pending(&data, 0, now).unwrap();
+        assert_eq!(crash.engine, "vodka");
+        assert_eq!(pending(&data, crash.time, now), None);
+        let bytes = archive(&data, "0.3.1", Some(&crash), "").unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), 2);
+        let mut summary = Vec::new();
+        zip.by_name("session/crash-vodka.log").unwrap().read_to_end(&mut summary).unwrap();
+        assert_eq!(summary.as_slice(), marker);
+        assert!(zip.by_name("report.json").is_ok());
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn long_logs_keep_their_end() {
         let data = temp("tail");
         let mut big = vec![b'a'; FILE_TAIL as usize + 10];
