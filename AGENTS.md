@@ -11,4 +11,4 @@ feed (README, "Installer and updates"); never run or keep a file that does not m
 player chooses in the settings whether launcher updates install themselves, are offered, or are off. Style should match the Leonida
 RP site (`ui/style.css`): system fonts, custom SVGs. The service protocol changes only
 with the version and with the SMP owner's approval. Before committing:
-`cargo test` and `python -I bridge/test_smp_bridge.py`.
+`cargo test` and `python -I tests/bridge/test_smp_bridge.py`.
