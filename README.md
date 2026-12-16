@@ -87,4 +87,4 @@ The window is in Russian when the Windows display language is Russian and in Eng
 
 ## For developers
 
-Building, the service protocol, SMP version packaging and releasing are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). Code rights for the previous launcher are in [NOTICE-RU.md](NOTICE-RU.md).
+Building, the service protocol, SMP version packaging and releasing are in [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md). The repository holds source only: builds are on 6mp.pro. Maintainer: Agenteec (GitHub and Fluxer). Code rights for the previous launcher are in [NOTICE-RU.md](NOTICE-RU.md).

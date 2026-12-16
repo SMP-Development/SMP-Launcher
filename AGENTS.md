@@ -1,5 +1,6 @@
 # SMP Launcher
 
+Never commit builds: `dist/` is a local, ignored folder for the release tools; players download the launcher from 6mp.pro.
 All `.md` files and code comments in this repository must be written in English, except `README.ru.md`: the Russian
 version of `README.md` for players. Change both READMEs together; developer notes go to `docs/DEVELOPMENT.md` (English only).
 README pictures are in `docs/screenshots/<language>/` (how to render them: `docs/DEVELOPMENT.md`).

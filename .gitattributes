@@ -1,2 +1,0 @@
-dist/SMP.exe filter=lfs diff=lfs merge=lfs -text
-dist/SMP-Setup.exe filter=lfs diff=lfs merge=lfs -text

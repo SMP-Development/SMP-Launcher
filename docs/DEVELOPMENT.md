@@ -9,7 +9,8 @@ everything it could do: nickname, Hosted and Favorites tabs, add by IP/port (IPv
 configured closed servers, the sign-in and registration form, the error log, keyboard support and scaling. The favorites
 database uses the same SQLite schema, so an old database opens as is.
 
-The current Windows bundle is [dist/SMP.exe](../dist/SMP.exe) in Git LFS. From the prepared SMP workspace,
+Builds are not kept in this repository. `dist/` is a local, ignored folder: put the current bundle there as `dist/SMP.exe`
+(download it from https://6mp.pro/download.html, or build it). The release tools read and write it. From the prepared SMP workspace,
 `SMP\scripts\Build-Release.ps1` builds the client and the server. When only the gamemode panels changed,
 `tools\refresh-player-ui.ps1 -Ui <path>\leonida-rp\ui` rebuilds `dist/SMP.exe` with those panels as its `server-ui` and
 keeps the rest of the bundle (it needs only the .NET Framework 4 compiler that ships with Windows).
@@ -205,7 +206,7 @@ Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
 
 ## Installer and updates
 
-- **[`SMP-Setup.exe`](../dist/SMP-Setup.exe)** (Git LFS, rebuild it with every `dist/SMP.exe`) is `SMP.exe` plus `tools/Installer.cs`, built with the .NET Framework compiler
+- **`SMP-Setup.exe`** (built locally into `dist/`, rebuild it with every `dist/SMP.exe`, published on 6mp.pro) is `SMP.exe` plus `tools/Installer.cs`, built with the .NET Framework compiler
   that ships with Windows. It copies `SMP.exe` to `%LOCALAPPDATA%\Programs\SMP Launcher\` (or a chosen
   folder), makes Start menu and desktop shortcuts and registers the program in "Installed apps". It
   needs no administrator rights. `/S` installs silently, `/D=FOLDER` sets the folder. `SMP.exe` alone
