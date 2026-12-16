@@ -87,4 +87,4 @@ SMP — мультиплеерная платформа для GTA VI. Лаун�
 
 ## Разработчикам
 
-Сборка, протокол службы, упаковка версий SMP и выпуск описаны в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (на английском). В репозитории только исходный код: сборки лежат на 6mp.pro. Сопровождает Agenteec (GitHub и Fluxer). Права на код прежнего лаунчера — в [NOTICE-RU.md](NOTICE-RU.md).
+Сборка, протокол службы, упаковка версий SMP и выпуск описаны в [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) (на английском). В репозитории только исходный код: сборки лежат на 6mp.pro. Создатели: [Agenteec](https://github.com/Agenteec) и [PuffyWithEyes](https://github.com/PuffyWithEyes), с теми же никами в Fluxer. Права на код прежнего лаунчера — в [NOTICE-RU.md](NOTICE-RU.md).
