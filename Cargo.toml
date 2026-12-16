@@ -1,6 +1,6 @@
 [package]
 name = "smp-launcher"
-version = "0.5.1"
+version = "0.5.2"
 edition = "2021"
 rust-version = "1.92"
 description = "SMP Launcher, a Vice City-style server browser for SMP"
