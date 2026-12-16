@@ -94,7 +94,7 @@ Tests:
 
 ```powershell
 cargo test
-python -I bridge\test_smp_bridge.py
+python -I tests\bridge\test_smp_bridge.py
 ```
 
 `cargo test` also runs the full protocol through the real `tests/bridge/demo_host.py`
@@ -267,7 +267,7 @@ the player's consent.
 | `src/updates.rs` | updates of the launcher itself: signed feed, download, replacing `SMP.exe` |
 | `src/store.rs` | favorites and settings in SQLite |
 | `ui/` | layout, styles, and window logic (`i18n.js`: Russian and English strings); `skyline.svg` is from the site |
-| `bridge/test_smp_bridge.py`, `tests/bridge/` | Protocol tests and isolated mock service |
+| `tests/bridge/` | Protocol tests and isolated mock service |
 | `tools/make_icons.rs` | Run `cargo run --release --example make-icons` to draw `icons/`. Pass `-- OUTPUT_FOLDER` for a separate preview. |
 | `tools/PortableLauncher.cs` | the `SMP.exe` wrapper: unpacks the bundled version, starts the launcher, restarts it after an update, uninstalls |
 | `tools/Installer.cs`, `tools/build-installer.ps1` | `SMP-Setup.exe` |
