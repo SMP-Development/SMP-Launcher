@@ -10,7 +10,8 @@ configured closed servers, the sign-in and registration form, the error log, key
 database uses the same SQLite schema, so an old database opens as is.
 
 Builds are not kept in this repository. `dist/` is a local, ignored folder: put the current bundle there as `dist/SMP.exe`
-(download it from https://6mp.pro/download.html, or build it). The release tools read and write it. From the prepared SMP workspace,
+(download it from https://6mp.pro/download.html, or build it). The release tools read and write it; the SMP packager
+(SMP-Client `release/`) downloads the bundle named by the 6mp.pro update feed when the file is missing. From the prepared SMP workspace,
 `SMP\scripts\Build-Release.ps1` builds the client and the server. When only the gamemode panels changed,
 `tools\refresh-player-ui.ps1 -Ui <path>\leonida-rp\ui` rebuilds `dist/SMP.exe` with those panels as its `server-ui` and
 keeps the rest of the bundle (it needs only the .NET Framework 4 compiler that ships with Windows).
