@@ -938,7 +938,10 @@ $("send-logs").addEventListener("click", async () => {
 
 // To view ui/ in a regular browser without Tauri: the same commands in memory.
 function browserMock() {
-  const L = (ru, en) => (LANG === "ru" ? ru : en);
+  // Page parameters for screenshots and layout checks: ?lang=ru|en, ?nick=NAME, ?quiet hides the sample
+  // update offer and crash prompt, ?open=tab-engines,show-settings clicks those controls after start.
+  const params = new URLSearchParams(location.search);
+  const L = (ru, en) => ((params.get("lang") || LANG) === "ru" ? ru : en);
   const handlers = {};
   const emit = (name, payload) => (handlers[name] || []).forEach((h) => h({ payload }));
   let favorites = [];
@@ -948,6 +951,9 @@ function browserMock() {
   let prompt = 0;
   let mockHeap = 0;
   const pending = {};
+  const quiet = params.has("quiet");
+  setTimeout(() => (params.get("open") || "").split(",").filter(Boolean)
+    .forEach((id, i) => setTimeout(() => document.getElementById(id)?.click(), 300 * i)), 800);
   const memory = ["3072", "4096", "5120", "6144", "7168", "8192", "10240", "12288"];
   const shaderOptions = (extraUpscaler) => [["streaming", ["1200", "1500", "1800", "2000", "2500", "3000"]], ["textures", ["0", "1", "2"]], ["memory", memory],
         ["frame_rate", ["30", "40", "60"]], ["window", ["windowed", "borderless"]], ["upscaler", ["off", "dlss", "fsr", extraUpscaler]],
@@ -958,7 +964,8 @@ function browserMock() {
         ["vehicle_camera", ["1", "auto", "0"]], ["shader_threads", ["low", "medium", "high", "max"]], ["audio_lock", ["1", "0"]],
         ["fps", ["1", "0"]], ["diagnostics", ["1"]]];
   const commands = {
-    init: () => ({ nickname: "", favorites, demo: true, project: "vodka", version: L("браузер", "browser"), smp: mockVersion ? ["0.3.1"] : [],
+    init: () => ({ nickname: params.get("nick") || "", favorites, demo: true, project: "vodka", version: L("браузер", "browser"), smp: mockVersion ? ["0.9.0"] : [],
+      lang: params.get("lang") || undefined,
       resolutions: ["profile", "640x360", "960x540", "1280x720", "1664x936", "1920x1080", "2560x1440", "3840x2160"],
       resolution: localStorage.getItem("smp-resolution") || "profile",
       engines: {},
@@ -982,7 +989,7 @@ function browserMock() {
     shader_heap: () => ({ available: true, mb: mockHeap }),
     set_shader_heap: ({ mb }) => ({ available: true, mb: (mockHeap = mb) }),
     save_update_mode: ({ mode }) => localStorage.setItem("smp-update-mode", mode),
-    crash_pending: () => (sessionStorage.getItem("smp-crash-answered") ? null : { time: Math.floor(Date.now() / 1000) - 60, engine: "larp" }),
+    crash_pending: () => (quiet || sessionStorage.getItem("smp-crash-answered") ? null : { time: Math.floor(Date.now() / 1000) - 60, engine: "larp" }),
     dismiss_crash: () => sessionStorage.setItem("smp-crash-answered", "1"),
     save_report_always: () => null,
     send_report: async () => {
@@ -990,7 +997,7 @@ function browserMock() {
       sessionStorage.setItem("smp-crash-answered", "1");
       return "20261207-170000-abc123";
     },
-    check_update: () => (mockUpdated ? { available: null, installed: "9.9.9" } : { installed: null, available: { version: "9.9.9", size: 90177536, tried: false,
+    check_update: () => (quiet ? { available: null, installed: null } : mockUpdated ? { available: null, installed: "9.9.9" } : { installed: null, available: { version: "9.9.9", size: 90177536, tried: false,
       notes: { ru: "Установщик и обновления лаунчера.", en: "Installer and launcher updates." } } }),
     install_update: async () => {
       for (let p = 0; p <= 100; p += 10) {
@@ -1003,26 +1010,26 @@ function browserMock() {
     restart_launcher: () => location.reload(),
     save_resolution: ({ resolution }) => localStorage.setItem("smp-resolution", resolution),
     version_inventory: () => ({
-      installed: mockVersion ? [{ version: "0.3.1", update: null }] : [],
-      available: [], bundled: !mockVersion && !mockRestore ? "0.3.1" : null,
+      installed: mockVersion ? [{ version: "0.9.0", update: null }] : [],
+      available: [], bundled: !mockVersion && !mockRestore ? "0.9.0" : null,
       catalog_error: L("В макете нет онлайн-каталога версий.", "The mockup has no online version catalog."),
     }),
     change_version: ({ action }) => {
-      if (action === "remove") { mockVersion = false; return L("SMP 0.3.1 удалена из макета.", "SMP 0.3.1 removed from the mockup."); }
-      if (action === "restore") { mockRestore = true; return L("При перезагрузке страницы SMP 0.3.1 вернётся в макет.", "SMP 0.3.1 returns to the mockup when the page reloads."); }
+      if (action === "remove") { mockVersion = false; return L("SMP 0.9.0 удалена из макета.", "SMP 0.9.0 removed from the mockup."); }
+      if (action === "restore") { mockRestore = true; return L("При перезагрузке страницы SMP 0.9.0 вернётся в макет.", "SMP 0.9.0 returns to the mockup when the page reloads."); }
       throw L("В макете нет онлайн-каталога версий.", "The mockup has no online version catalog.");
     },
     listings: () =>
       new Promise((ok) =>
         setTimeout(() => ok({
           hosted: [
-            { address: "127.0.0.1:7777", name: L("Leonida RP · макет", "Leonida RP · mockup"), smp: "0.3" },
-            { address: "127.0.0.1:7778", name: L("Тестовый сервер · макет", "Test server · mockup"), smp: "0.4" },
-            { address: "127.0.0.1:7779", name: L("Закрытый сервер · макет", "Closed server · mockup") },
+            { address: "127.0.0.1:7777", name: "Leonida RP", smp: "0.9" },
+            { address: "127.0.0.1:7778", name: "Freeroam", smp: "0.9" },
+            { address: "127.0.0.1:7779", name: L("Закрытый сервер", "Closed server") },
           ],
           bans: ["127.0.0.1:7779"],
         }), 250)),
-    online: ({ address }) => ({ "127.0.0.1:7777": { players: 42, max: 150 }, "127.0.0.1:7778": { players: 0, max: 32 } })[address] || null,
+    online: ({ address }) => ({ "127.0.0.1:7777": { players: 42, max: 150 }, "127.0.0.1:7778": { players: 7, max: 64 } })[address] || null,
     favorites: () => favorites,
     add_favorite: ({ text, name }) => {
       const m = /^\s*(\d{1,3}(?:\.\d{1,3}){3})(?::(\d{1,5}))?\s*$/.exec(text);
@@ -1048,7 +1055,7 @@ function browserMock() {
       // A server on another SMP line: the mock shows the download steps first.
       const download = address === "127.0.0.1:7778";
       if (download) {
-        [L("Проверка версии SMP…", "Checking the SMP version…"), L("Загрузка SMP 0.4.0… 35%", "Downloading SMP 0.4.0… 35%"), L("Загрузка SMP 0.4.0… 100%", "Downloading SMP 0.4.0… 100%")]
+        [L("Проверка версии SMP…", "Checking the SMP version…"), L("Загрузка SMP 0.10.0… 35%", "Downloading SMP 0.10.0… 35%"), L("Загрузка SMP 0.10.0… 100%", "Downloading SMP 0.10.0… 100%")]
           .forEach((text, i) => setTimeout(() => emit("smp-progress", { text }), 300 * i));
       }
       pending[id] = (password) =>
@@ -1056,7 +1063,7 @@ function browserMock() {
           ? { code: 1, message: L("Вход отменён", "Sign-in cancelled") }
           : { code: 0, message: L("Сеанс завершён.", "Session ended.") }), password === null ? 0 : 1500);
       setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), download ? 1100 : 100);
-      return download ? L(`Подключение к ${address} · Установлена SMP 0.4.0.`, `Connecting to ${address} · Installed SMP 0.4.0.`) : L(`Подключение к ${address} · SMP 0.3.1`, `Connecting to ${address} · SMP 0.3.1`);
+      return download ? L(`Подключение к ${address} · Установлена SMP 0.10.0.`, `Connecting to ${address} · Installed SMP 0.10.0.`) : L(`Подключение к ${address} · SMP 0.9.0`, `Connecting to ${address} · SMP 0.9.0`);
     },
   };
   return {
