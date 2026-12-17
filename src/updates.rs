@@ -151,7 +151,8 @@ impl Updater {
         let player = self.player.as_deref().filter(|p| p.is_absolute() && p.is_file()).ok_or(tr!(
             "Лаунчер запущен не из SMP.exe: скачайте новую версию с сайта SMP.",
             "The launcher was not started from SMP.exe: download the new version from the SMP site."))?;
-        let response = agent().get(&feed.url).call().map_err(|e| trf!("Не удалось скачать обновление: {e}", "Could not download the update: {e}"))?;
+        let response = agent().get(&feed.url).call().map_err(crate::versions::request_error)
+            .map_err(|e| trf!("Не удалось скачать обновление: {e}", "Could not download the update: {e}"))?;
         replace(player, feed, response.into_body().into_with_config().limit(feed.size + 1).reader(), progress)
     }
 }

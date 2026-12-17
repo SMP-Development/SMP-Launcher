@@ -23,7 +23,7 @@ pub fn install(store: &Store, line: Line, progress: &dyn Fn(String)) -> Result<V
         return Err(tr!("Адрес или размер комплекта SMP не поддерживается.",
             "The SMP bundle address or size is unsupported.").into());
     }
-    let response = agent().get(&feed.url).call()
+    let response = agent().get(&feed.url).call().map_err(crate::versions::request_error)
         .map_err(|e| trf!("Не удалось загрузить комплект SMP {line}: {e}", "Could not download the SMP {line} bundle: {e}"))?;
     let body = response.into_body().into_with_config().limit(feed.size + 1).reader();
     install_body(store, line, &feed, body, progress)
@@ -33,14 +33,12 @@ fn install_body(store: &Store, line: Line, feed: &Feed, body: impl Read, progres
     let mut portable = Vec::new();
     portable.try_reserve_exact(feed.size as usize).map_err(|_| tr!("Недостаточно памяти для комплекта SMP.",
         "Not enough memory for the SMP bundle."))?;
-    let mut last = u64::MAX;
-    verified_copy(feed, body, &mut portable, &mut |done, size| {
-        let percent = done * 100 / size;
-        if percent != last {
-            last = percent;
-            progress(trf!("Загрузка комплекта SMP {line}… {percent}%", "Downloading the SMP {line} bundle… {percent}%"));
-        }
-    })?;
+    let file = crate::download::Package::Launcher.label(&feed.url, &feed.version, feed.size);
+    let mut report = crate::download::progress(|percent| {
+        progress(trf!("Загрузка комплекта SMP {line} · {file} · {percent}%",
+            "Downloading the SMP {line} bundle · {file} · {percent}%"));
+    });
+    verified_copy(feed, body, &mut portable, &mut report)?;
     let zip = resource(&portable).ok_or(tr!("В проверенном файле нет архива клиента SMP.",
         "The verified file does not contain an SMP client archive."))?;
     progress(trf!("Проверка и установка SMP {line}…", "Checking and installing SMP {line}…"));
@@ -107,7 +105,12 @@ mod tests {
         let wrong_line = run(Line::parse("0.9").unwrap(), &player).unwrap_err();
         assert!(wrong_line.contains("0.9") && wrong_line.contains("0.10.1"));
         assert!(!root.exists());
-        let v = run(line, &player).unwrap();
+        let messages = std::cell::RefCell::new(Vec::new());
+        let v = install_body(&store, line, &feed, player.as_slice(), &|s| messages.borrow_mut().push(s)).unwrap();
+        let messages = messages.into_inner();
+        assert!(messages[0].contains("test.exe") && messages[0].ends_with("0%"));
+        assert!(messages.iter().any(|s| s.contains("test.exe") && s.ends_with("100%")));
+        assert!(messages.iter().all(|s| !s.contains("https://")));
         assert_eq!(v.to_string(), "0.10.1");
         assert_eq!(store.installed(), [v]);
         let dir = store.dir(v);

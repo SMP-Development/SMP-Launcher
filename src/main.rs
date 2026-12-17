@@ -5,6 +5,7 @@
 
 mod address;
 mod backend;
+mod download;
 mod engines;
 mod flags;
 mod i18n;
@@ -486,14 +487,14 @@ async fn install_update(app: AppHandle, state: State<'_, Launcher>) -> Result<St
     let (updater, updating, wanted) = (state.updater.clone(), state.updating.clone(), feed.clone());
     tauri::async_runtime::spawn_blocking(move || {
         let _one = updating.try_lock().map_err(|_| tr!("Обновление уже загружается.", "The update is already downloading.").to_string())?;
-        let mut last = u64::MAX;
-        updater.install(&wanted, &mut |done, total| {
-            let percent = done * 100 / total.max(1);
-            if percent != last {
-                last = percent;
-                let _ = app.emit("update-progress", percent);
-            }
-        })
+        // The freshly verified feed can differ from the one shown at check time.
+        // Keep the original numeric event for older windows.
+        let text = download::Package::Launcher.label(&wanted.url, &wanted.version, wanted.size);
+        let _ = app.emit("update-file", Progress { text });
+        let mut report = download::progress(|percent| {
+            let _ = app.emit("update-progress", percent);
+        });
+        updater.install(&wanted, &mut report)
     })
     .await
     .map_err(|e| e.to_string())??;

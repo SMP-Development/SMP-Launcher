@@ -332,16 +332,12 @@ impl Versions {
 
     fn install_release(&self, source: &Source, index: &Index, v: Version, progress: &dyn Fn(String)) -> Result<(), String> {
         let entry = index.get(v).ok_or_else(|| trf!("SMP {v} отсутствует в подписанном каталоге.", "SMP {v} is not in the signed catalog."))?;
-        progress(trf!("Загрузка SMP {v}…", "Downloading SMP {v}…"));
+        let file = crate::download::Package::Client.label(&entry.url, &entry.version, entry.size);
+        let mut report = crate::download::progress(|percent| {
+            progress(trf!("Загрузка SMP {v} · {file} · {percent}%", "Downloading SMP {v} · {file} · {percent}%"));
+        });
         let body = source.download(entry)?;
-        let mut last = u64::MAX;
-        self.store.install(v, entry, body, &mut |done, total| {
-            let percent = done * 100 / total.max(1);
-            if percent != last {
-                last = percent;
-                progress(trf!("Загрузка SMP {v}… {percent}%", "Downloading SMP {v}… {percent}%"));
-            }
-        })
+        self.store.install(v, entry, body, &mut report)
     }
 
     fn remove(&self, v: Version) -> Result<String, String> {
@@ -714,7 +710,8 @@ mod tests {
         let progress = |t| steps.lock().unwrap().push(t);
         versions.change(VersionAction::Install, "0.6.1", &progress).unwrap();
         versions.change(VersionAction::Install, "0.7.0", &progress).unwrap();
-        assert!(steps.lock().unwrap().iter().any(|s| s.ends_with("100%")));
+        assert!(steps.lock().unwrap().iter().any(|s| s.contains("0.6.1.zip") && s.ends_with("100%")));
+        assert!(steps.lock().unwrap().iter().all(|s| !s.contains("127.0.0.1")));
         assert_eq!(versions.inventory().installed[1].update.as_deref(), Some("0.6.2"));
         versions.change(VersionAction::Update, "0.6.1", &progress).unwrap();
         assert!(!root.join("0.6.1").exists());

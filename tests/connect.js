@@ -18,6 +18,7 @@ async function exercise(language) {
     // Keep startup suspended. This test supplies its own server list.
     if (cmd === "connect") { attempts++; resolve = ok; reject = no; }
     if (cmd === "open_editor") { editorAttempts++; editorArgs = args; resolve = ok; reject = no; }
+    if (cmd === "install_update") { resolve = ok; reject = no; }
   });
   const document = { documentElement: {}, getElementById: get, querySelectorAll: () => [], addEventListener() {}, createElement: element };
   const tauri = { core: { invoke }, event: { listen: (name, fn) => { handlers[name] = fn; } } };
@@ -32,6 +33,22 @@ async function exercise(language) {
   const connect = () => vm.runInContext("connect()", context);
   const openEditor = () => vm.runInContext("openEditor()", context);
   const editor = get("open-editor");
+  get("settings-dialog").open = true;
+  const update = vm.runInContext('state.update.version = "1.2.3"; installUpdate()', context);
+  handlers["update-progress"]({ payload: 12 });
+  assert.match(get("update-text").textContent, /1\.2\.3.*12%/);
+  const file = language === "ru" ? "new.exe · 3,5 МиБ" : "new.exe · 3.5 MiB";
+  handlers["update-file"]({ payload: { text: file } });
+  handlers["update-progress"]({ payload: 53 });
+  const label = (language === "ru" ? "Обновление лаунчера" : "Launcher update") + " · " + file + " · 53%";
+  assert.equal(get("update-text").textContent, label);
+  assert.equal(get("settings-status").textContent, label);
+  assert.equal(get("update-progress").value, 53);
+  resolve("1.2.3");
+  await update;
+  handlers["update-progress"]({ payload: 99 });
+  assert(!get("update-text").textContent.includes(file));
+  get("settings-dialog").open = false;
   const [idle, pending, active] = language === "ru"
     ? ["Подключиться", "Подключение…", "В игре…"] : ["Connect", "Connecting…", "In game…"];
   assert.equal(get("connect").textContent, idle);

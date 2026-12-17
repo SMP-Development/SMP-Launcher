@@ -33,7 +33,7 @@ const state = {
   versionBusy: false,
   removingVersion: null,
   // Launcher update: step is null, "available", "downloading", "ready" or "failed".
-  update: { configured: false, step: null, version: "", notes: null, size: 0, percent: 0, error: "", checking: false },
+  update: { configured: false, step: null, version: "", notes: null, size: 0, file: "", percent: 0, error: "", checking: false },
 };
 
 // ---------- Data ----------
@@ -332,7 +332,9 @@ function renderUpdate() {
   $("update-bar").hidden = !u.step;
   $("update-bar").classList.toggle("error", u.step === "failed");
   const vars = { version: u.version, size: Math.max(1, Math.round(u.size / 1048576)), percent: u.percent, error: u.error };
-  $("update-text").textContent = u.step ? t("update." + u.step, vars) : "";
+  const step = u.step === "downloading" && u.file ? "downloadFile" : u.step;
+  $("update-text").textContent = step ? t("update." + step, { ...vars, file: u.file }) : "";
+  if (u.step === "downloading" && $("settings-dialog").open) settingsStatus($("update-text").textContent);
   $("update-notes").textContent = u.step === "available" && u.notes ? u.notes[LANG] || "" : "";
   $("update-progress").hidden = u.step !== "downloading";
   $("update-progress").value = u.percent;
@@ -380,7 +382,7 @@ async function checkUpdate(mode, manual = false) {
 async function installUpdate() {
   const u = state.update;
   if (u.step === "downloading") return;
-  Object.assign(u, { step: "downloading", percent: 0 });
+  Object.assign(u, { step: "downloading", file: "", percent: 0 });
   renderUpdate();
   try {
     u.version = await invoke("install_update");
@@ -405,6 +407,7 @@ $("show-settings").addEventListener("click", () => {
   settingsStatus(state.update.configured ? "" : t("update.unconfigured"));
   $("settings-version").textContent = t("update.current", { version: state.launcherVersion });
   $("settings-dialog").showModal();
+  renderUpdate();
 });
 $("close-settings").addEventListener("click", () => $("settings-dialog").close());
 $("check-update").addEventListener("click", () => checkUpdate("notify", true));
@@ -416,7 +419,13 @@ for (const radio of document.querySelectorAll("[name=update-mode]")) {
       (e) => settingsStatus(message(e), true));
   });
 }
+listen("update-file", (e) => {
+  if (state.update.step !== "downloading") return;
+  state.update.file = e.payload.text;
+  renderUpdate();
+});
 listen("update-progress", (e) => {
+  if (state.update.step !== "downloading") return;
   state.update.percent = e.payload;
   renderUpdate();
 });
@@ -1027,6 +1036,7 @@ function browserMock() {
     check_update: () => (quiet ? { available: null, installed: null } : mockUpdated ? { available: null, installed: "9.9.9" } : { installed: null, available: { version: "9.9.9", size: 90177536, tried: false,
       notes: { ru: "Установщик и обновления лаунчера.", en: "Installer and launcher updates." } } }),
     install_update: async () => {
+      emit("update-file", { text: L("SMP-Launcher-9.9.9.exe · 86,0 МиБ", "SMP-Launcher-9.9.9.exe · 86.0 MiB") });
       for (let p = 0; p <= 100; p += 10) {
         emit("update-progress", p);
         await new Promise((ok) => setTimeout(ok, 120));
@@ -1087,7 +1097,8 @@ function browserMock() {
       // A server on another SMP line: the mock shows the download steps first.
       const download = address === "127.0.0.1:7778";
       if (download) {
-        [L("Проверка версии SMP…", "Checking the SMP version…"), L("Загрузка SMP 0.10.0… 35%", "Downloading SMP 0.10.0… 35%"), L("Загрузка SMP 0.10.0… 100%", "Downloading SMP 0.10.0… 100%")]
+        [L("Проверка версии SMP…", "Checking the SMP version…"), ...[35, 100].map(p =>
+          L("Загрузка SMP 0.10.0 · SMP-0.10.0.zip · 86,0 МиБ · ", "Downloading SMP 0.10.0 · SMP-0.10.0.zip · 86.0 MiB · ") + p + "%")]
           .forEach((text, i) => setTimeout(() => emit("smp-progress", { text }), 300 * i));
       }
       return new Promise((resolve, reject) => {

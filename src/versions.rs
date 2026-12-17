@@ -462,9 +462,21 @@ pub fn agent() -> ureq::Agent {
         .new_agent()
 }
 
+/// HTTP library errors can include the request URI or a redirect with credentials.
+pub fn request_error(error: ureq::Error) -> String {
+    match error {
+        ureq::Error::StatusCode(code) => format!("HTTP {code}"),
+        ureq::Error::Timeout(_) => tr!("Время ожидания истекло.", "Request timed out.").into(),
+        ureq::Error::HostNotFound => tr!("Сервер не найден.", "Server not found.").into(),
+        ureq::Error::TooManyRedirects => tr!("Слишком много перенаправлений.", "Too many redirects.").into(),
+        ureq::Error::BadUri(_) => tr!("Некорректный адрес.", "Invalid address.").into(),
+        _ => tr!("Ошибка сетевого запроса.", "Network request failed.").into(),
+    }
+}
+
 pub fn fetch(url: &str, limit: u64) -> Result<Vec<u8>, String> {
-    let response = agent().get(url).call().map_err(|e| e.to_string())?;
-    response.into_body().into_with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())
+    let response = agent().get(url).call().map_err(request_error)?;
+    response.into_body().into_with_config().limit(limit).read_to_vec().map_err(request_error)
 }
 
 impl Source {
@@ -483,7 +495,8 @@ impl Source {
 
     /// The archive body, read by `Store::install` (which enforces the size).
     pub fn download(&self, release: &Release) -> Result<impl Read + use<>, String> {
-        let response = agent().get(&release.url).call().map_err(|e| trf!("Не удалось скачать SMP {}: {e}", "Could not download SMP {}: {e}", release.version))?;
+        let response = agent().get(&release.url).call().map_err(request_error)
+            .map_err(|e| trf!("Не удалось скачать SMP {}: {e}", "Could not download SMP {}: {e}", release.version))?;
         Ok(response.into_body().into_with_config().limit(release.size + 1).reader())
     }
 }
