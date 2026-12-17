@@ -56,7 +56,10 @@
         <label class="video-mode" for="resolution"><span data-i18n="resolution">Разрешение игры</span>
           <select id="resolution"></select>
         </label>
-        <button class="btn" id="connect" type="button" data-i18n="connect">Подключиться</button>
+        <div class="launch-actions">
+          <button class="btn" id="connect" type="button" data-i18n="connect" disabled>Подключиться</button>
+          <button class="ghost" id="open-editor" type="button" data-i18n="editor" data-i18n-title="editor.hint" disabled>Редактор персонажа</button>
+        </div>
         <p class="status" id="status" role="status" aria-live="polite"></p>
       </div>
     </aside>

@@ -22,8 +22,8 @@ const state = {
   // address -> { players, max }, or null when the server does not say.
   online: new Map(),
   loading: false,
-  // Both phases keep Connect and version changes locked. Only the service
-  // acknowledging launch advances the button from Connecting to In game.
+  // Both launch paths share one lock, from invocation until the game exits.
+  // Only a service acknowledgement changes starting to false.
   session: null,
   attempt: 0,
   prompts: [],
@@ -170,7 +170,13 @@ function render() {
   $("favorite").textContent = state.tab === "favorites" ? t("favorite.remove") : t("favorite.add");
   $("favorite").disabled = !sel;
   const sign = $("sel-state");
-  if (sel) {
+  const editor = state.session?.editor;
+  if (editor) {
+    $("sel-name").textContent = t("editor");
+    $("sel-address").textContent = t("editor.scene");
+    sign.textContent = "LOCAL";
+    sign.className = "vacancy-sign open";
+  } else if (sel) {
     const a = access(sel.address);
     $("sel-name").textContent = sel.name;
     $("sel-address").textContent = `${sel.address}${line(sel)} · ${a.text}`;
@@ -191,9 +197,11 @@ function render() {
   }
   $("loader-note").hidden = !hasShaderCache($("project").value);
   $("connect").disabled = !!state.session || !sel;
+  $("open-editor").disabled = !!state.session || !$("resolution").value;
   $("project").disabled = !!state.session;
   $("resolution").disabled = !!state.session;
-  $("connect").textContent = t(state.session || "connect");
+  $("connect").textContent = t(!state.session || editor ? "connect" : state.session.starting ? "connecting" : "playing");
+  $("open-editor").textContent = t(!editor ? "editor" : state.session.starting ? "editor.loading" : "editor.active");
   if ($("versions-dialog").open) renderVersions();
   renderUpdate();
 }
@@ -644,18 +652,28 @@ $("set-heap").addEventListener("click", async () => {
 });
 
 // ---------- Actions ----------
-async function connect() {
+function connect() {
   if (state.session) return;
   const sel = current();
   if (!sel) return setStatus(t("select.server"));
+  return launch("connect", { address: sel.address, nickname: $("nickname").value });
+}
+
+function openEditor() {
+  return launch("open_editor", {});
+}
+
+async function launch(command, args) {
+  if (state.session || state.versionBusy === "change") return;
+  const editor = command === "open_editor";
   const attempt = ++state.attempt;
-  state.session = "connecting";
-  setStatus(t("connecting"));
+  state.session = { editor, starting: true };
+  setStatus(t(editor ? "editor.starting" : "connecting"));
   render();
   try {
-    const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value, resolution: $("resolution").value, project: $("project").value });
+    const result = await invoke(command, { ...args, resolution: $("resolution").value, project: $("project").value });
     if (attempt !== state.attempt || !state.session) return;
-    state.session = result === null ? null : "playing";
+    state.session = result === null ? null : { editor, starting: false };
     setStatus(result);
   } catch (e) {
     if (attempt !== state.attempt || !state.session) return;
@@ -812,6 +830,7 @@ document.addEventListener("contextmenu", (e) => {
   if (!e.target.closest("input, .status, .notice")) e.preventDefault();
 });
 $("connect").addEventListener("click", connect);
+$("open-editor").addEventListener("click", openEditor);
 $("favorite").addEventListener("click", toggleFavorite);
 $("refresh").addEventListener("click", () => refresh());
 $("project").addEventListener("change", () => {
@@ -834,14 +853,15 @@ listen("credentials", (e) => {
 });
 // Version check and download before the game starts (several SMP versions).
 listen("smp-progress", (e) => {
-  if (state.session === "connecting") setStatus(e.payload.text);
+  if (state.session?.starting) setStatus(e.payload.text);
 });
 listen("version-progress", e => versionStatus(e.payload.text));
 listen("game-exited", (e) => {
+  const editor = state.session?.editor;
   state.session = null;
-  setStatus(e.payload.message, e.payload.code !== 0);
+  setStatus(editor && e.payload.code === 0 ? t("editor.closed") : e.payload.message, e.payload.code !== 0);
   render();
-  if (e.payload.code === 0) refresh(true);
+  if (!editor && e.payload.code === 0) refresh(true);
   offerReport();
 });
 
@@ -1054,6 +1074,11 @@ function browserMock() {
     answer_credentials: ({ id, password }) => {
       pending[id](password);
       delete pending[id];
+    },
+    open_editor: async () => {
+      await new Promise(resolve => setTimeout(resolve, 1200));
+      setTimeout(() => emit("game-exited", { code: 0, message: t("editor.closed") }), 3000);
+      return L("Настройте персонажа в окне игры.", "Customize your character in the game window.");
     },
     connect: ({ address, nickname }) => {
       if (!/^[\p{L}\p{N} _]{3,24}$/u.test(nickname.trim())) throw L("Введите ник из 3–24 букв, цифр, пробелов или знаков подчёркивания.", "Enter a nickname of 3–24 letters, digits, spaces or underscores.");

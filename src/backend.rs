@@ -181,6 +181,27 @@ impl Backend {
         }
     }
 
+    /// Open the newest installed local scene. This never probes a server,
+    /// follows the selected row, requests credentials or downloads software.
+    pub fn open_editor(&self, resolution: &str, project: &str) -> Result<(), String> {
+        let missing = || tr!("Установите свежую версию SMP с редактором персонажа.",
+                            "Install a current SMP release with the character editor.").to_owned();
+        let mut msg = json!({"op":"character_editor_v1", "project":project});
+        if resolution != "profile" { msg["resolution"] = json!(resolution); }
+        match self {
+            Backend::Versions(v) => {
+                let _guard = v.installing.lock().unwrap();
+                let version = v.store.installed().into_iter().find(|&version| {
+                    let dir = v.store.dir(version);
+                    dir.join("character-editor/main.lua").is_file() && dir.join("gns/smp-server.exe").is_file()
+                }).ok_or_else(missing)?;
+                v.bridge(version)?.request(msg, None).map(drop)
+            }
+            Backend::Bridge(b) => b.request(msg, None).map(drop),
+            Backend::Demo(_) => Err(missing()),
+        }
+    }
+
     /// Start a session. The end of the session arrives via `Hooks::exit`. With several SMP versions
     /// it first picks (and if needed downloads) the version for `line`; the returned text is a
     /// notice for the player (which version, and warnings).
@@ -732,6 +753,9 @@ for line in sys.stdin:
     msg = json.loads(line)
     if msg.get("op") == "listings":
         reply = {"id": msg["id"], "ok": {"hosted": [{"address": "127.0.0.1:7777", "name": "t", "smp": "0.3"}], "bans": []}}
+    elif msg.get("op") == "character_editor_v1" and msg.get("project") == "vodka" and msg.get("resolution") == "1280x720" and len(msg) == 4:
+        print(json.dumps({"id": msg["id"], "ok": {"session": 2}}), flush=True)
+        reply = {"event": "exited", "session": 2, "code": 0, "error": "local"}
     elif msg.get("op") == "launch":
         reply = {"id": msg["id"], "ok": {"session": 1}}
         print(json.dumps(reply), flush=True)
@@ -811,6 +835,15 @@ for line in sys.stdin:
         assert_eq!(b.installed(), ["0.3.2"]);
         let missing = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "vodka", line, &|_| {}).unwrap_err();
         assert!(missing.contains("VODKA"));
+        assert!(b.open_editor("profile", "vodka").is_err());
+        let installed = Store::new(root.clone()).dir(Version::parse("0.3.2").unwrap());
+        for path in ["character-editor/main.lua", "gns/smp-server.exe"] {
+            let path = installed.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, b"fixture").unwrap();
+        }
+        b.open_editor("1280x720", "vodka").unwrap();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(20)).unwrap(), (0, Some("local".into())));
         // Same line again: installed and offered, no download.
         let notice = b.launch("127.0.0.1", 7777, "Тони", None, "profile", "cool_fox", line, &|_| {}).unwrap().unwrap();
         assert_eq!(notice, "SMP 0.3.2");

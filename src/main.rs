@@ -535,6 +535,24 @@ fn has_tls(dir: &str) -> bool {
     TLS_FILES.iter().all(|f| Path::new(dir).join(f).is_file())
 }
 
+#[tauri::command]
+async fn open_editor(state: State<'_, Launcher>, resolution: String, project: String) -> Result<Option<String>, String> {
+    if !valid_project(&project) || !RESOLUTIONS.contains(&resolution.as_str()) {
+        return Err(tr!("Проверьте параметры запуска.", "Check the launch settings.").into());
+    }
+    state.shared.begin(Activity::Game)?;
+    if let Some(app) = state.shared.app.get() {
+        let _ = app.emit("smp-progress", Progress {
+            text: tr!("Запуск редактора персонажа…", "Opening the character editor…").to_owned(),
+        });
+    }
+    let backend = state.backend.clone();
+    let result = tauri::async_runtime::spawn_blocking(move || backend.open_editor(&resolution, &project))
+        .await.map_err(|e| e.to_string()).and_then(|r| r);
+    if result.is_err() { state.shared.finish(Activity::Game); }
+    result.map(|_| Some(tr!("Настройте персонажа в окне игры.", "Customize your character in the game window.").to_owned()))
+}
+
 /// `Ok(None)`: the player cancelled the invitation folder choice and nothing was started.
 #[tauri::command]
 async fn connect(state: State<'_, Launcher>, address: String, nickname: String, resolution: Option<String>, project: Option<String>) -> Result<Option<String>, String> {
@@ -745,7 +763,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             init, listings, online, add_favorite, remove_favorite, favorites, save_nickname, save_resolution, save_project, notice,
-            answer_credentials, connect, version_inventory, change_version,
+            answer_credentials, connect, open_editor, version_inventory, change_version,
             save_engine_option, choose_own_build, save_engine_flags, import_engine_flags, shader_heap, set_shader_heap,
             save_update_mode, check_update, install_update, restart_launcher,
             crash_pending, dismiss_crash, save_report_always, send_report

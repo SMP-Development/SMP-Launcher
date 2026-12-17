@@ -306,3 +306,9 @@ the player's consent.
 
 Code rights for the previous launcher — [NOTICE-RU.md](../NOTICE-RU.md): address parsing
 was moved from `addresses.py` by request of the SMP owner.
+
+## Local editor service extension
+
+The upcoming combined launcher, client and C++ server release adds the optional operation `character_editor_v1` on the existing launcher pipe. Its only parameters are `project` and an optional `resolution`. Launcher UI command `open_editor` takes the same game lock as Connect. The normal session reply and exit event release that lock. The launcher selects the newest installed bundle with a local editor, without contacting the selected public server or requesting a nickname.
+
+The service runs its own client with `--character-editor`. Only this client starts the packaged, single-slot, loopback-only C++ server and owns the temporary scene data. Save replaces `character-v1.json` next to the prepared settings file. Cancel, closing the window and an incomplete preview leave the previous selection unchanged. Game modes can decline a preference. Server discovery, diagnostics and the editor do not require a published user account. Always ship the matched package, including the dedicated local editor UI. Updating launcher assets alone is insufficient.

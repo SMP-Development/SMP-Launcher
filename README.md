@@ -24,6 +24,12 @@ You need Windows 10 or 11 (x64) and a GTA VI folder with `game_scarlett_master.e
 
 The first start of an engine builds shaders and can take 15 minutes or longer; a counter at the top of the game window shows the progress. Later starts take a few minutes. SMP keeps its own save profile, so your single-player progress and autosaves stay untouched.
 
+## Character editor
+
+The editor requires a matching launcher and SMP client from a release that includes it. Choose your loader and resolution, then press **Character editor** beside **Connect**. The game opens a local scene without joining a server. You can leave the nickname blank. Jason and Lucia are unavailable in the editor.
+
+**Save** replaces the single appearance profile on this computer. **Cancel** keeps your previous profile. Both close the editor and return you to the launcher. When you join a server that supports the profile, it applies your saved appearance automatically.
+
 ## Servers
 
 | Server | Address | Players | What it is |
