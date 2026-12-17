@@ -77,34 +77,35 @@ fn beside(player: &Path, suffix: &str) -> PathBuf {
     PathBuf::from(name)
 }
 
+/// Consumers must discard the output on any error, before parsing or installing it.
+pub fn verified_copy(feed: &Feed, mut body: impl Read, mut output: impl Write, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+    let (mut hash, mut done, mut buf) = (Sha256::new(), 0u64, vec![0u8; 256 * 1024]);
+    loop {
+        let n = body.read(&mut buf).map_err(|e| trf!("Загрузка прервалась: {e}", "The download was interrupted: {e}"))?;
+        if n == 0 { break; }
+        done += n as u64;
+        if done > feed.size { break; }
+        hash.update(&buf[..n]);
+        output.write_all(&buf[..n]).map_err(|e| trf!("Не удалось сохранить файл: {e}", "Could not save the file: {e}"))?;
+        progress(done, feed.size);
+    }
+    if done != feed.size || hex(&hash.finalize()) != feed.sha256 {
+        return Err(tr!("Скачанный файл не совпадает с подписанными сведениями. Установка отменена.",
+            "The downloaded file does not match the signed information. Installation was cancelled.").into());
+    }
+    Ok(())
+}
+
 /// Writes `body` next to `player`, checks it against the feed and swaps the files.
-pub fn replace(player: &Path, feed: &Feed, mut body: impl Read, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
+pub fn replace(player: &Path, feed: &Feed, body: impl Read, progress: &mut dyn FnMut(u64, u64)) -> Result<(), String> {
     let fresh = beside(player, ".new");
     let denied = |e: std::io::Error| trf!(
         "Нет доступа к папке лаунчера ({e}). Скачайте новую версию с сайта SMP.",
         "No access to the launcher folder ({e}). Download the new version from the SMP site.");
     let written = (|| {
         let mut file = fs::File::create(&fresh).map_err(denied)?;
-        let (mut hash, mut done, mut buf) = (Sha256::new(), 0u64, vec![0u8; 256 * 1024]);
-        loop {
-            let n = body.read(&mut buf).map_err(|e| trf!("Загрузка обновления прервалась: {e}", "The update download was interrupted: {e}"))?;
-            if n == 0 {
-                break;
-            }
-            done += n as u64;
-            if done > feed.size {
-                break;
-            }
-            hash.update(&buf[..n]);
-            file.write_all(&buf[..n]).map_err(|e| trf!("Не удалось сохранить обновление: {e}", "Could not save the update: {e}"))?;
-            progress(done, feed.size);
-        }
-        file.sync_all().map_err(|e| trf!("Не удалось сохранить обновление: {e}", "Could not save the update: {e}"))?;
-        if done != feed.size || hex(&hash.finalize()) != feed.sha256 {
-            return Err(tr!("Скачанный файл не совпадает с подписанными сведениями: обновление отменено.",
-                "The downloaded file does not match the signed information: the update was cancelled.").into());
-        }
-        Ok(())
+        verified_copy(feed, body, &mut file, progress)?;
+        file.sync_all().map_err(|e| trf!("Не удалось сохранить обновление: {e}", "Could not save the update: {e}"))
     })();
     let swapped = written.and_then(|_| {
         // A running executable can be renamed but not deleted; SMP.exe removes the old copies later.

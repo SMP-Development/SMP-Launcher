@@ -71,6 +71,8 @@ The launcher checks `6mp.pro` for a new version of itself. In Settings you choos
 
 Each server names the SMP line it needs. The launcher keeps several SMP versions side by side and starts the right one, so old and new servers both work. SMP versions in the footer lists what is installed.
 
+If a server needs a client you do not have, the launcher checks the signed version catalog. When the official Windows player has no catalog configured, it looks for that client in the latest signed bundle from 6mp.pro. It installs only a matching client and leaves your launcher and update settings unchanged. The Connect button shows Connecting while this runs and In game once the service confirms startup.
+
 | Settings | SMP versions |
 |---|---|
 | ![Settings](docs/screenshots/en/settings.png) | ![SMP versions](docs/screenshots/en/versions.png) |

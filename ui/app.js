@@ -22,7 +22,10 @@ const state = {
   // address -> { players, max }, or null when the server does not say.
   online: new Map(),
   loading: false,
-  playing: false,
+  // Both phases keep Connect and version changes locked. Only the service
+  // acknowledging launch advances the button from Connecting to In game.
+  session: null,
+  attempt: 0,
   prompts: [],
   prompt: null,
   launcherVersion: "",
@@ -84,15 +87,17 @@ async function loadOnline() {
 // keepStatus: refresh the list without clearing the session result ("Session ended.").
 async function refresh(keepStatus = false) {
   if (state.loading) return;
+  const attempt = state.attempt;
+  const canReport = () => !state.session && state.attempt === attempt;
   state.loading = true;
   $("refresh").disabled = true;
-  if (!keepStatus) setStatus(t("catalog.loading"));
+  if (!keepStatus && canReport()) setStatus(t("catalog.loading"));
   try {
     state.catalog = await invoke("listings");
-    if (!keepStatus) setStatus(state.catalog.hosted.length ? "" : t("catalog.empty"));
+    if (!keepStatus && canReport()) setStatus(state.catalog.hosted.length ? "" : t("catalog.empty"));
   } catch (e) {
     state.catalog = null;
-    setStatus(message(e), true);
+    if (canReport()) setStatus(message(e), true);
   }
   state.loading = false;
   $("refresh").disabled = false;
@@ -185,10 +190,10 @@ function render() {
     sign.className = "vacancy-sign";
   }
   $("loader-note").hidden = !hasShaderCache($("project").value);
-  $("connect").disabled = state.playing || !sel;
-  $("project").disabled = state.playing;
-  $("resolution").disabled = state.playing;
-  $("connect").textContent = state.playing ? t("playing") : t("connect");
+  $("connect").disabled = !!state.session || !sel;
+  $("project").disabled = !!state.session;
+  $("resolution").disabled = !!state.session;
+  $("connect").textContent = t(state.session || "connect");
   if ($("versions-dialog").open) renderVersions();
   renderUpdate();
 }
@@ -200,7 +205,7 @@ function versionStatus(text, error = false) {
 
 function renderVersions() {
   const data = state.versions;
-  const blocked = state.versionBusy || state.playing;
+  const blocked = state.versionBusy || !!state.session;
   $("refresh-versions").disabled = state.versionBusy;
   $("close-versions").disabled = state.versionBusy === "change";
   const installed = data?.installed || [];
@@ -269,7 +274,7 @@ async function refreshVersions() {
   renderVersions();
   try {
     await loadVersions();
-    versionStatus(state.playing ? t("versions.after.game") : "");
+    versionStatus(state.session ? t("versions.after.game") : "");
   } catch (e) {
     state.versions = null;
     versionStatus(message(e), true);
@@ -280,7 +285,7 @@ async function refreshVersions() {
 }
 
 async function changeVersion(action, version) {
-  if (state.playing || state.versionBusy || !version) return;
+  if (state.session || state.versionBusy || !version) return;
   state.versionBusy = "change";
   versionStatus(t(action === "remove" ? "versions.removing" : "versions.preparing", { version }));
   renderVersions();
@@ -327,7 +332,7 @@ function renderUpdate() {
   $("update-action").hidden = !action;
   $("update-action").textContent = action ? t(action) : "";
   // The restart closes the launcher, and with it the game session it watches.
-  $("update-action").disabled = u.step === "ready" && (state.playing || !!state.versionBusy);
+  $("update-action").disabled = u.step === "ready" && (!!state.session || !!state.versionBusy);
   $("update-later").hidden = u.step === "downloading";
   $("check-update").disabled = !u.configured || u.checking || u.step === "downloading";
 }
@@ -529,7 +534,7 @@ async function chooseOwnBuild() {
     (state.engineValues[own.engine] ||= {}).runtime = own.path;
     if (own.engine !== asked) showEngine(own.engine);
     else renderOwnBuild();
-    const saved = t(state.playing ? "engines.saved.playing" : "engines.saved");
+    const saved = t(state.session ? "engines.saved.playing" : "engines.saved");
     status("engine-status", own.engine === asked ? saved : t("own.moved", { engine: engineName(own.engine) }) + " " + saved);
   } catch (e) {
     status("engine-status", message(e), true);
@@ -542,7 +547,7 @@ async function resetOwnBuild() {
     await invoke("save_engine_option", { engine, option: "runtime", value: "" });
     if (state.engineValues[engine]) delete state.engineValues[engine].runtime;
     renderOwnBuild();
-    status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
+    status("engine-status", t(state.session ? "engines.saved.playing" : "engines.saved"));
   } catch (e) {
     status("engine-status", message(e), true);
   }
@@ -553,7 +558,7 @@ async function saveEngineOption(engine, option, select) {
   try {
     await invoke("save_engine_option", { engine, option, value });
     (state.engineValues[engine] ||= {})[option] = value;
-    if (state.engine === engine) status("engine-status", t(state.playing ? "engines.saved.playing" : "engines.saved"));
+    if (state.engine === engine) status("engine-status", t(state.session ? "engines.saved.playing" : "engines.saved"));
   } catch (e) {
     select.value = state.engineValues[engine]?.[option] || "";
     status("engine-status", message(e), true);
@@ -573,7 +578,7 @@ function renderFlags() {
 
 function flagsReport(flags) {
   let text = (flags.count ? t("flags.count", { count: flags.count }) : t("flags.none")) + " " +
-    t(state.playing ? "engines.saved.playing" : "engines.saved");
+    t(state.session ? "engines.saved.playing" : "engines.saved");
   if (flags.skipped.length) {
     const more = flags.skipped.length > 3 ? t("flags.more", { count: flags.skipped.length - 3 }) : "";
     text += " " + t("flags.skipped", { list: flags.skipped.slice(0, 3).join("; ") + more });
@@ -640,19 +645,21 @@ $("set-heap").addEventListener("click", async () => {
 
 // ---------- Actions ----------
 async function connect() {
-  if (state.playing) return;
+  if (state.session) return;
   const sel = current();
   if (!sel) return setStatus(t("select.server"));
-  state.playing = true;
+  const attempt = ++state.attempt;
+  state.session = "connecting";
+  setStatus(t("connecting"));
   render();
   try {
     const result = await invoke("connect", { address: sel.address, nickname: $("nickname").value, resolution: $("resolution").value, project: $("project").value });
-    if (result === null) {
-      state.playing = false;
-      setStatus("");
-    } else if (state.playing) setStatus(result);
+    if (attempt !== state.attempt || !state.session) return;
+    state.session = result === null ? null : "playing";
+    setStatus(result);
   } catch (e) {
-    state.playing = false;
+    if (attempt !== state.attempt || !state.session) return;
+    state.session = null;
     setStatus(message(e), true);
   }
   render();
@@ -827,11 +834,11 @@ listen("credentials", (e) => {
 });
 // Version check and download before the game starts (several SMP versions).
 listen("smp-progress", (e) => {
-  if (state.playing) setStatus(e.payload.text);
+  if (state.session === "connecting") setStatus(e.payload.text);
 });
 listen("version-progress", e => versionStatus(e.payload.text));
 listen("game-exited", (e) => {
-  state.playing = false;
+  state.session = null;
   setStatus(e.payload.message, e.payload.code !== 0);
   render();
   if (e.payload.code === 0) refresh(true);
@@ -933,7 +940,7 @@ $("send-logs").addEventListener("click", async () => {
   list.focus();
   refresh();
   // The online goes stale; ask again while the player can see the list.
-  setInterval(() => { if (!document.hidden && !state.playing && !state.loading) loadOnline(); }, 60000);
+  setInterval(() => { if (!document.hidden && !state.session && !state.loading) loadOnline(); }, 60000);
 })();
 
 // To view ui/ in a regular browser without Tauri: the same commands in memory.
@@ -1058,12 +1065,14 @@ function browserMock() {
         [L("Проверка версии SMP…", "Checking the SMP version…"), L("Загрузка SMP 0.10.0… 35%", "Downloading SMP 0.10.0… 35%"), L("Загрузка SMP 0.10.0… 100%", "Downloading SMP 0.10.0… 100%")]
           .forEach((text, i) => setTimeout(() => emit("smp-progress", { text }), 300 * i));
       }
-      pending[id] = (password) =>
-        setTimeout(() => emit("game-exited", password === null
-          ? { code: 1, message: L("Вход отменён", "Sign-in cancelled") }
-          : { code: 0, message: L("Сеанс завершён.", "Session ended.") }), password === null ? 0 : 1500);
-      setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), download ? 1100 : 100);
-      return download ? L(`Подключение к ${address} · Установлена SMP 0.10.0.`, `Connecting to ${address} · Installed SMP 0.10.0.`) : L(`Подключение к ${address} · SMP 0.9.0`, `Connecting to ${address} · SMP 0.9.0`);
+      return new Promise((resolve, reject) => {
+        pending[id] = (password) => {
+          if (password === null) return reject(L("Вход отменён", "Sign-in cancelled"));
+          resolve(address + " · " + (download ? L("Установлена SMP 0.10.0.", "Installed SMP 0.10.0.") : "SMP 0.9.0"));
+          setTimeout(() => emit("game-exited", { code: 0, message: L("Сеанс завершён.", "Session ended.") }), 1500);
+        };
+        setTimeout(() => emit("credentials", { id, name: nickname.trim(), enroll: id % 2 === 0 }), download ? 1100 : 100);
+      });
     },
   };
   return {

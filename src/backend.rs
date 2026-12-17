@@ -248,6 +248,7 @@ pub struct Versions {
     store: Store,
     source: Option<Source>,
     bundle: Option<(Version, String)>,
+    official_bundle: bool,
     hooks: Hooks,
     active: Mutex<Option<(Version, Arc<Bridge>)>>,
     installing: Mutex<()>,
@@ -275,7 +276,11 @@ impl Versions {
     pub fn new(root: PathBuf, source: Option<Source>, hooks: Hooks) -> Self {
         let store = Store::new(root);
         store.cleanup();
-        Versions { store, source, bundle: None, hooks, active: Mutex::new(None), installing: Mutex::new(()) }
+        Versions { store, source, bundle: None, official_bundle: false, hooks, active: Mutex::new(None), installing: Mutex::new(()) }
+    }
+
+    pub fn enable_official_bundle(&mut self) {
+        self.official_bundle = self.source.is_none() && self.bundle.is_some();
     }
 
     pub fn with_bundle(mut self, version: &str, id: String) -> Self {
@@ -407,13 +412,17 @@ impl Versions {
             let newest = *installed.first().ok_or(tr!("Не установлена ни одна версия SMP.", "No SMP version is installed."))?;
             return Ok((self.bridge(newest)?, trf!("Сервер не сообщил версию SMP: запуск на SMP {newest}.", "The server did not report its SMP version: starting SMP {newest}.")));
         };
-        // Without a configured index only installed versions play (a build without downloads).
+        // A configured index always wins, including errors and withdrawals.
         let index = self.source.as_ref().map(Source::index);
         let failed = index.as_ref().and_then(|r| r.as_ref().err()).cloned();
         let (version, notice) = match plan(line, &installed, index.as_ref().and_then(|r| r.as_ref().ok())) {
             Plan::Use(v) => (v, format!("SMP {v}")),
             Plan::UseRevoked(v) => (v, trf!("SMP {v} убрана с сайта SMP, а исправленной версии {line} ещё нет: игра на прежней версии.", "SMP {v} was withdrawn from the SMP site and no fixed {line} version exists yet: playing on the installed one.")),
             Plan::UseOffline(v) => (v, failed.map_or(format!("SMP {v}"), |e| format!("SMP {v} · {e}"))),
+            Plan::Missing if self.source.is_none() && self.official_bundle => {
+                let v = crate::portable::install(&self.store, line, progress)?;
+                (v, trf!("Установлена SMP {v}.", "Installed SMP {v}."))
+            }
             Plan::Missing => {
                 return Err(match (failed, &self.source) {
                     (Some(e), _) => trf!("Серверу нужна SMP {line}, а скачать её не удалось: {e}", "The server needs SMP {line}, but the download failed: {e}"),
@@ -641,6 +650,23 @@ mod tests {
             }
         });
         base
+    }
+
+    #[test]
+    fn official_client_is_a_portable_only_fallback_without_an_index() {
+        let hooks = Hooks { ask: Arc::new(|_, _| None), exit: Arc::new(|_, _| ()) };
+        let root = crate::versions::tests::temp_dir("bundle-policy");
+        let mut versions = Versions::new(root.clone(), None, hooks.clone());
+        versions.enable_official_bundle();
+        assert!(!versions.official_bundle);
+        let mut versions = versions.with_bundle("0.9.0", "0123456789abcdef".into());
+        assert!(!versions.official_bundle);
+        versions.enable_official_bundle();
+        assert!(versions.official_bundle);
+        let source = Source { url: "https://example.org/releases.json".into(), keys: vec![] };
+        let mut independent = Versions::new(root, Some(source), hooks).with_bundle("0.9.0", "0123456789abcdef".into());
+        independent.enable_official_bundle();
+        assert!(!independent.official_bundle, "an unavailable index cannot trigger a fallback");
     }
 
     #[test]

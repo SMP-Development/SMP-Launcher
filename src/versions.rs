@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::fmt;
 use std::fs;
-use std::io::{self, Read, Write};
+use std::io::{self, Cursor, Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
@@ -321,22 +321,55 @@ impl Store {
                 return Err(trf!("Архив SMP {v} не совпадает с каталогом версий: файл повреждён или подменён.", "The SMP {v} archive does not match the version catalog: the file is damaged or replaced."));
             }
             let _ = fs::remove_dir_all(&staging);
-            unpack(&zip_path, &staging).map_err(|e| trf!("Не удалось распаковать SMP {v}: {e}", "Could not unpack SMP {v}: {e}"))?;
-            let m = Self::manifest(&staging).ok_or_else(|| trf!("В архиве SMP {v} нет {MANIFEST}.", "The SMP {v} archive has no {MANIFEST}."))?;
-            if Version::parse(&m.version) != Some(v) {
-                return Err(trf!("Архив SMP {v} содержит версию {}.", "The SMP {v} archive contains version {}.", m.version));
-            }
-            Self::service_in(staging.clone(), v)?;
-            let target = self.dir(v);
-            if target.exists() {
-                fs::remove_dir_all(&target).map_err(|e| trf!("Старая копия SMP {v} занята: {e}", "The old copy of SMP {v} is in use: {e}"))?;
-            }
-            fs::rename(&staging, &target).map_err(|e| trf!("Не удалось установить SMP {v}: {e}", "Could not install SMP {v}: {e}"))?;
-            Ok(())
+            let file = fs::File::open(&zip_path).map_err(|e| e.to_string())?;
+            let zip = zip::ZipArchive::new(file).map_err(|e| trf!("Не удалось открыть архив SMP {v}: {e}", "Could not open the SMP {v} archive: {e}"))?;
+            self.extract(v, zip, &staging, Archive::Release)
         })();
         let _ = fs::remove_file(&zip_path);
         let _ = fs::remove_dir_all(&staging);
         result
+    }
+
+    /// Only call after verifying the entire signed portable file. Its launcher
+    /// version and the embedded client version have independent numbering.
+    pub fn install_client(&self, line: Line, archive: &[u8]) -> Result<Version, String> {
+        let invalid = || tr!("В комплекте SMP нет корректного манифеста клиента.",
+            "The SMP bundle does not contain a valid client manifest.").to_owned();
+        let mut zip = zip::ZipArchive::new(Cursor::new(archive)).map_err(|_| invalid())?;
+        let manifest: Manifest = {
+            let entry = zip.by_name(MANIFEST).map_err(|_| invalid())?;
+            if entry.size() > INDEX_LIMIT { return Err(invalid()); }
+            serde_json::from_reader(entry).map_err(|_| invalid())?
+        };
+        let v = Version::parse(&manifest.version).ok_or_else(invalid)?;
+        if !line.holds(v) {
+            return Err(trf!("Серверу нужна SMP {line}. На сайте доступен комплект с SMP {v}.",
+                "The server needs SMP {line}. The site offers a bundle with SMP {v}."));
+        }
+        if self.marker(v).exists() || self.dir(v).exists() {
+            return Err(trf!("Папка SMP {v} уже занята. Проверьте версии SMP в настройках.",
+                "The SMP {v} directory is in use. Check SMP versions in settings."));
+        }
+        fs::create_dir_all(&self.root).map_err(|e| e.to_string())?;
+        let staging = self.root.join(format!(".client-{v}-{}", std::process::id()));
+        fs::create_dir(&staging).map_err(|e| e.to_string())?;
+        let result = self.extract(v, zip, &staging, Archive::PortableClient);
+        let _ = fs::remove_dir_all(&staging);
+        result.map(|_| v)
+    }
+
+    fn extract<R: Read + Seek>(&self, v: Version, zip: zip::ZipArchive<R>, staging: &Path, kind: Archive) -> Result<(), String> {
+        unpack(zip, staging, kind).map_err(|e| trf!("Не удалось распаковать SMP {v}: {e}", "Could not unpack SMP {v}: {e}"))?;
+        let m = Self::manifest(staging).ok_or_else(|| trf!("В архиве SMP {v} нет {MANIFEST}.", "The SMP {v} archive has no {MANIFEST}."))?;
+        if Version::parse(&m.version) != Some(v) {
+            return Err(trf!("Архив SMP {v} содержит версию {}.", "The SMP {v} archive contains version {}.", m.version));
+        }
+        Self::service_in(staging.to_owned(), v)?;
+        let target = self.dir(v);
+        if kind == Archive::Release && target.exists() {
+            fs::remove_dir_all(&target).map_err(|e| trf!("Старая копия SMP {v} занята: {e}", "The old copy of SMP {v} is in use: {e}"))?;
+        }
+        fs::rename(staging, &target).map_err(|e| trf!("Не удалось установить SMP {v}: {e}", "Could not install SMP {v}: {e}"))
     }
 
     fn marker(&self, v: Version) -> PathBuf {
@@ -383,13 +416,24 @@ impl Store {
     }
 }
 
-fn unpack(zip_path: &Path, to: &Path) -> io::Result<()> {
-    let mut zip = zip::ZipArchive::new(fs::File::open(zip_path)?).map_err(io::Error::other)?;
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Archive { Release, PortableClient }
+
+fn unpack<R: Read + Seek>(mut zip: zip::ZipArchive<R>, to: &Path, kind: Archive) -> io::Result<()> {
     fs::create_dir_all(to)?;
     for i in 0..zip.len() {
         let mut entry = zip.by_index(i).map_err(io::Error::other)?;
         // enclosed_name rejects absolute paths and `..`: nothing lands outside the folder.
         let name = entry.enclosed_name().ok_or_else(|| io::Error::other(tr!("недопустимый путь в архиве", "invalid path in the archive")))?;
+        if kind == Archive::PortableClient {
+            // These belong to the outer Windows player, never to its service.
+            if !name.components().all(|c| matches!(c, Component::Normal(_))) {
+                return Err(io::Error::other(tr!("Недопустимый путь клиента", "Invalid client path")));
+            }
+            let file = name.file_name().unwrap_or_default().to_string_lossy().to_ascii_lowercase();
+            if matches!(file.as_str(), "smp-launcher.exe" | "webview2loader.dll" | "microsoftedgewebview2setup.exe"
+                | "releases-url.txt" | ".bundle-id") { continue; }
+        }
         let path = to.join(name);
         if entry.is_dir() {
             fs::create_dir_all(&path)?;
@@ -398,7 +442,7 @@ fn unpack(zip_path: &Path, to: &Path) -> io::Result<()> {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        io::copy(&mut entry, &mut fs::File::create(&path)?)?;
+        io::copy(&mut entry, &mut fs::File::create_new(&path)?)?;
     }
     Ok(())
 }

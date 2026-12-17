@@ -205,6 +205,37 @@ their code, and players can play on old and new servers.
 Launcher options for this mode: `--versions FOLDER`, `--releases URL` (overrides
 `SMP_RELEASES_URL` from the build), `--release-key HEX` (an extra key, for testing).
 
+### Joining without a configured release index
+
+The standard Windows release build with the `custom-protocol` feature enables a fallback only
+when launched by the portable player with its bundle ID, version, executable and store. Debug
+builds, direct `--versions` runs and custom command-line feeds stay isolated. A configured
+release index remains authoritative even if it is unreachable, rejects a signature or withdraws
+a version. A compatible installed patch needs no portable download.
+
+When a server requests a missing line, the launcher verifies the exact bytes of
+`https://6mp.pro/updates/launcher.json` against its detached signature with the official
+Ed25519 public key distributed in SMP Setup 0.3.7. The key is pinned separately in
+`src/portable.rs`. This client installation never uses command-line signing keys, changes
+the user's launcher update mode or runs the downloaded executable.
+
+The portable file must come from 6mp.pro over HTTPS and fit the 256 MiB in-memory limit.
+The loader checks the signed size and SHA-256 before reading the length-prefixed
+`client.zip` managed resource. Its uncompressed manifest must be at most 1 MiB and identify
+the requested client line independently of the launcher version. The version store stages
+the client, checks the service and publishes the directory atomically. Launcher binaries,
+WebView setup and release configuration stay outside that directory. A missing line in
+the published bundle produces an error showing both versions. Older lines still require
+an installed copy or their release catalog.
+
+For an offline publication check, provide the path to the downloaded file in
+`SMP_TEST_PORTABLE`, exact hex-encoded feed bytes in `SMP_TEST_FEED_HEX`, its detached
+signature in `SMP_TEST_FEED_SIGNATURE` and the expected line in `SMP_TEST_CLIENT_LINE`.
+Run `cargo test --release --bin smp-launcher check_local_publication -- --ignored`.
+This test extracts the client into a temporary store and never starts the service.
+Run `node tests/connect.js` to check both languages, connection progress, start confirmation
+and early exit without opening a WebView.
+
 ## Installer and updates
 
 - **`SMP-Setup.exe`** (built locally into `dist/`, rebuild it with every `dist/SMP.exe`, published on 6mp.pro) is `SMP.exe` plus `tools/Installer.cs`, built with the .NET Framework compiler

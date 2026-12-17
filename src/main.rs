@@ -8,6 +8,7 @@ mod backend;
 mod engines;
 mod flags;
 mod i18n;
+mod portable;
 mod reports;
 mod store;
 mod updates;
@@ -589,8 +590,8 @@ async fn connect(state: State<'_, Launcher>, address: String, nickname: String, 
             state.shared.finish(Activity::Game);
             Err(e)
         }
-        Ok(Some(notice)) => Ok(Some(trf!("Подключение к {} · {notice}", "Connecting to {} · {notice}", ep.address))),
-        Ok(None) => Ok(Some(trf!("Подключение к {}…", "Connecting to {}…", ep.address))),
+        Ok(Some(notice)) => Ok(Some(format!("{} · {notice}", ep.address))),
+        Ok(None) => Ok(Some(ep.address)),
     }
 }
 
@@ -673,6 +674,12 @@ fn main() {
                 .set_description(trf!("Не удалось открыть хранилище версий. Закройте другие окна SMP и повторите. {e}", "Could not open the SMP versions folder. Close other SMP windows and try again. {e}")).show();
             std::process::exit(1)
         });
+    // The standard Windows player provides its own launcher and version store.
+    // Independent builds and command-line test feeds must remain isolated.
+    let official_player = cfg!(all(windows, feature = "custom-protocol", not(debug_assertions)))
+        && opts.releases.is_none() && opts.keys.is_empty() && opts.updates.is_none() && opts.update_keys.is_empty()
+        && RELEASES_URL.unwrap_or_default().is_empty()
+        && UPDATE_URL.is_none_or(|url| url == portable::URL);
     let updater = Updater {
         url: opts.updates.or(UPDATE_URL.map(str::to_owned)).unwrap_or_default(),
         keys: signing_keys(UPDATE_KEYS, opts.update_keys),
@@ -689,6 +696,9 @@ fn main() {
             if bundled {
                 if let (Ok(v), Ok(id)) = (std::env::var("SMP_BUNDLE_VERSION"), std::env::var("SMP_BUNDLE_ID")) {
                     versions = versions.with_bundle(&v, id);
+                    if official_player && updater.player.as_ref().is_some_and(|p| p.is_absolute() && p.is_file()) {
+                        versions.enable_official_bundle();
+                    }
                 }
             }
             Backend::Versions(versions)
