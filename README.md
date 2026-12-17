@@ -28,7 +28,7 @@ The first start of an engine builds shaders and can take 15 minutes or longer; a
 
 The editor requires a matching launcher and SMP client from a release that includes it. Choose your loader and resolution, then press **Character editor** beside **Connect**. The game opens a local scene without joining a server. You can leave the nickname blank. Jason and Lucia are unavailable in the editor.
 
-**Save** replaces the single appearance profile on this computer. **Cancel** keeps your previous profile. Both close the editor and return you to the launcher. When you join a server that supports the profile, it applies your saved appearance automatically.
+Use **Wardrobe** to browse the model's complete looks by face and skin tone. The game pairs each look with specific hair and clothing. **Save** updates the profile on this computer and leaves the editor open. Wait for **Saved** before trying another look. **Exit** or Esc returns to the launcher and discards any changes since your last save. Compatible servers apply your saved appearance when you join.
 
 ## Servers
 
