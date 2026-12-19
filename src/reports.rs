@@ -97,6 +97,9 @@ pub fn collect(data: &Path) -> Vec<(String, PathBuf)> {
     for name in ["launcher-game.previous.log", "launcher-game.log"] {
         files.push(session.join(name));
     }
+    // Written by the client when a launch fails before the game starts: one line with the step and
+    // the reason. The game's own output (smp-native-game.log) stays on the player's computer.
+    files.push(session.join("smp-start-failure.log"));
     files.push(data.join("launcher.log"));
     files.push(data.join("engines.json"));
     let mut out: Vec<(String, PathBuf)> = files
@@ -250,6 +253,23 @@ mod tests {
         zip.by_name("session/crash-vodka.log").unwrap().read_to_end(&mut summary).unwrap();
         assert_eq!(summary.as_slice(), marker);
         assert!(zip.by_name("report.json").is_ok());
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_failed_start_sends_its_reason_without_the_game_output() {
+        let data = temp("start-failure");
+        let session = data.join("session");
+        let reason = b"SMP start failed: profile: invalid SMP starting slot\n";
+        fs::write(session.join("smp-start-failure.log"), reason).unwrap();
+        fs::write(session.join("smp-native-game.log"), b"private game output").unwrap();
+        assert_eq!(pending(&data, 0, SystemTime::now()), None, "nothing crashed");
+        let bytes = archive(&data, "0.5.3", None, "").unwrap();
+        let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+        assert_eq!(zip.len(), 2);
+        let mut sent = Vec::new();
+        zip.by_name("session/smp-start-failure.log").unwrap().read_to_end(&mut sent).unwrap();
+        assert_eq!(sent, reason);
         let _ = fs::remove_dir_all(&data);
     }
 
