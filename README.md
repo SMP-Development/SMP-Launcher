@@ -10,7 +10,7 @@ SMP is a multiplayer platform for GTA VI. This launcher lists the servers, keeps
 
 ## Download
 
-Get `SMP-Setup.exe` from [6mp.pro](https://6mp.pro/download.html). The current version is 0.5.1 (16 December 2026, about 84 MB). The installer needs no administrator rights: it puts the launcher into `%LOCALAPPDATA%\Programs\SMP Launcher`, adds Start menu and desktop shortcuts and registers it under Installed apps. `SMP.exe` from the same page runs without installation.
+Get `SMP-Setup.exe` from [6mp.pro](https://6mp.pro/download.html). The current version is 0.5.4 (19 December 2026, about 90 MB). The installer needs no administrator rights: it puts the launcher into `%LOCALAPPDATA%\Programs\SMP Launcher`, adds Start menu and desktop shortcuts and registers it under Installed apps. `SMP.exe` from the same page runs without installation.
 
 You need Windows 10 or 11 (x64) and a GTA VI folder with `game_scarlett_master.exe` (Xbox build 1.0.2.1). The launcher installs Microsoft WebView2 if Windows lacks it.
 
